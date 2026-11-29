@@ -19,6 +19,31 @@ export type SceneId =
   | 'cave'
   | 'backyard';
 
+export type AudioZone = SceneId | 'city' | 'cave_street' | 'cave_mall';
+
+export type AchievementId =
+  | 'city_truck'
+  | 'lamp_first'
+  | 'lamp_5'
+  | 'lamp_15'
+  | 'lamp_30'
+  | 'cave_explorer'
+  | 'collector_5'
+  | 'collector_all';
+
+export interface AchievementDef {
+  id: AchievementId;
+  title: string;
+  desc: string;
+  points: number;
+}
+
+export interface HudScoreState {
+  score: number;
+  lampsKnocked: number;
+  unlockedIds: AchievementId[];
+}
+
 export type BookKey = 'office' | 'studio' | 'convenience';
 
 export type SurfaceType =
@@ -34,7 +59,7 @@ export type SurfaceType =
 
 export type PerfMode = 'high' | 'fast';
 export type TouchMode = 'auto' | '1' | '0';
-export type PanelId = 'col' | 'set' | null;
+export type PanelId = 'col' | 'set' | 'ach' | null;
 export type TruckGear = 'P' | 'R' | 'N' | 'D';
 
 export interface VehicleHudState {
@@ -120,6 +145,7 @@ export interface Interactable {
   hint: string;
   getLabel: (() => string) | null;
   getHint: (() => string) | null;
+  canInteract: (() => boolean) | null;
   onInteract: () => void;
   mesh: THREE.Mesh | null;
 }
@@ -151,6 +177,13 @@ export interface SharedGameState {
   resScale: number;
   perf: PerfMode;
   audioOn: boolean;
+  bgmOn: boolean;
+  bgmVolume: number;
+  sfxOn: boolean;
+  sfxVolume: number;
+  score: number;
+  lampsKnocked: number;
+  achievements: Set<AchievementId>;
   touchMode: TouchMode;
   fov: number;
   zoomActive: boolean;
@@ -167,6 +200,8 @@ export interface EngineCallbacks {
   onSceneLoaded: (idx: number, name: string, whisper: string, inCity?: boolean) => void;
   onWhisper: (text: string, duration?: number) => void;
   onCollect: (id: SceneId, item: string, desc: string) => void;
+  onScoreChange: (scoreState: HudScoreState) => void;
+  onAchievementUnlock: (ach: AchievementDef) => void;
   onVehicleState: (state: VehicleHudState) => void;
   onOpenModal: (
     title: string,
@@ -206,6 +241,10 @@ export interface GameEngineHandle {
   setPerf: (perf: PerfMode) => void;
   setFov: (fov: number) => void;
   setAudio: (on: boolean) => void;
+  setBgmOn: (on: boolean) => void;
+  setBgmVolume: (vol: number) => void;
+  setSfxOn: (on: boolean) => void;
+  setSfxVolume: (vol: number) => void;
   triggerInteract: () => void;
   doJump: () => void;
   clearHover: () => void;

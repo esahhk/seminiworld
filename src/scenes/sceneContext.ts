@@ -2,6 +2,8 @@ import * as THREE from 'three/webgpu';
 import type { SoundFX } from '../audio/soundFx';
 import type { TexCache } from '../engine/texCache';
 import type {
+  AchievementId,
+  AudioZone,
   BookKey,
   Bounds,
   Collider,
@@ -110,6 +112,7 @@ export interface SceneContext {
       mesh?: THREE.Mesh | null;
       getLabel?: (() => string) | null;
       getHint?: (() => string) | null;
+      canInteract?: (() => boolean) | null;
     },
   ) => Interactable;
   addCollectible: (
@@ -120,6 +123,9 @@ export interface SceneContext {
     color?: number,
   ) => Interactable | null;
   addTimedRedirect: (fn: () => void, ms: number) => number;
+  registerKnockableLamp: (x: number, y: number, z: number, ry: number) => void;
+  setAudioZone: (zone: AudioZone) => void;
+  awardAchievement: (id: AchievementId) => void;
   activeIntervals: number[];
   updaters: ((dt: number, t: number) => void)[];
   colliders: Collider[];

@@ -1,12 +1,15 @@
 import type { RefObject } from 'react';
+import { ACHIEVEMENTS } from '../data/achievements';
 import { SCENES_META } from '../data/scenesMeta';
-import type { PanelId, TruckGear, VehicleHudState } from '../types/game';
+import type { AchievementDef, HudScoreState, PanelId, TruckGear, VehicleHudState } from '../types/game';
 
 interface HudOverlayProps {
   sceneIdx: number;
   sceneName: string;
   inCity: boolean;
   vehicle: VehicleHudState;
+  scoreState: HudScoreState;
+  toastAch: AchievementDef | null;
   whisperText: string;
   whisperVisible: boolean;
   collectedCount: number;
@@ -45,6 +48,8 @@ export function HudOverlay({
   sceneName,
   inCity,
   vehicle,
+  scoreState,
+  toastAch,
   whisperText,
   whisperVisible,
   collectedCount,
@@ -88,15 +93,25 @@ export function HudOverlay({
             </span>
             <span className="scene-divider" aria-hidden="true" />
             <span className="scene-name" id="ui-name">
-              {inCity ? '微缩城市枢纽' : sceneName}
+              {inCity ? '城市街道' : sceneName}
             </span>
           </div>
           <div className={`whisper${whisperVisible ? ' show' : ''}`} id="ui-whisper">
             {whisperText}
           </div>
+          {toastAch && (
+            <div className="ach-toast" id="ach-toast" role="status">
+              <span className="ach-toast-kicker">成就解锁 +{toastAch.points}</span>
+              <span className="ach-toast-title">{toastAch.title}</span>
+            </div>
+          )}
         </div>
 
         <div className="top-right">
+          <div className="score-chip" id="ui-score" title={`已撞倒路灯 ${scoreState.lampsKnocked} 盏`}>
+            <span className="score-lbl">积分</span>
+            <span className="score-val">{scoreState.score}</span>
+          </div>
           <button
             type="button"
             className="btn btn-icon"
@@ -142,6 +157,17 @@ export function HudOverlay({
             拾遗{' '}
             <span className="num-tab" id="col-count">
               {collectedCount}/{visibleTotal}
+            </span>
+          </button>
+          <button
+            type="button"
+            className={`btn${activePanel === 'ach' ? ' active' : ''}`}
+            id="btn-ach"
+            onClick={() => onTogglePanel('ach')}
+          >
+            成就{' '}
+            <span className="num-tab" id="ach-count">
+              {scoreState.unlockedIds.length}/{ACHIEVEMENTS.length}
             </span>
           </button>
           <button type="button" className="btn" id="btn-reset" onClick={onReset}>

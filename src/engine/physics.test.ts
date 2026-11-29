@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   resolveMove,
+  resolvePlayerTruckCollision,
   computeMovementDelta,
   selectBestInteractable,
   easeInOutQuad,
@@ -93,10 +94,11 @@ test('computeMovementDelta normalizes diagonal speed and slows down in water', (
   assert.ok(Math.abs(Math.hypot(sprint.dx, sprint.dz) - 6.4) < 1e-6);
 });
 
-test('selectBestInteractable picks focused interactable within range', () => {
+test('selectBestInteractable picks focused interactable within range and respects canInteract', () => {
   const items = [
     { id: 'far', pos: { x: 0, y: 1.5, z: -5 }, radius: 2.0 },
-    { id: 'front', pos: { x: 0, y: 1.5, z: -1.8 }, radius: 2.4 },
+    { id: 'blocked', pos: { x: 0, y: 1.5, z: -1.6 }, radius: 2.4, canInteract: () => false },
+    { id: 'front', pos: { x: 0, y: 1.5, z: -1.8 }, radius: 2.4, canInteract: () => true },
     { id: 'behind', pos: { x: 0, y: 1.5, z: 1.2 }, radius: 2.4 },
   ];
   const best = selectBestInteractable(
@@ -105,6 +107,26 @@ test('selectBestInteractable picks focused interactable within range', () => {
     { x: 0, y: 0, z: -1 },
   );
   assert.equal((best as { id: string } | null)?.id, 'front');
+});
+
+test('resolvePlayerTruckCollision pushes player out of rotated parked truck OBB', () => {
+  const [px, pz] = resolvePlayerTruckCollision(0.5, 0.2, 1.65, 1.65, {
+    x: 0,
+    y: 0,
+    z: 0,
+    yaw: 0,
+  });
+  assert.ok(px >= 1.51);
+  assert.equal(pz, 0.2);
+
+  const [clearX, clearZ] = resolvePlayerTruckCollision(4.0, 0.2, 1.65, 1.65, {
+    x: 0,
+    y: 0,
+    z: 0,
+    yaw: 0,
+  });
+  assert.equal(clearX, 4.0);
+  assert.equal(clearZ, 0.2);
 });
 
 test('easeInOutQuad maps endpoints accurately', () => {
@@ -127,10 +149,10 @@ test('SCENES_META contains all 17 scenes with unique IDs and collectibles', () =
   }
 });
 
-test('CITY_LANDMARKS maps all 17 scenes inside expanded CITY_BOUNDS and bridges span canal', () => {
+test('CITY_LANDMARKS maps all 17 scenes inside 4x+ expanded CITY_BOUNDS and bridges span canal', () => {
   assert.equal(CITY_LANDMARKS.length, 17);
-  assert.ok(CITY_BOUNDS.maxX - CITY_BOUNDS.minX >= 680);
-  assert.ok(CITY_BOUNDS.maxZ - CITY_BOUNDS.minZ >= 680);
+  assert.ok(CITY_BOUNDS.maxX - CITY_BOUNDS.minX >= 1400);
+  assert.ok(CITY_BOUNDS.maxZ - CITY_BOUNDS.minZ >= 1400);
   const lmIds = new Set(CITY_LANDMARKS.map((l) => l.id));
   assert.equal(lmIds.size, 17);
   for (const meta of SCENES_META) {

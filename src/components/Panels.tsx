@@ -1,12 +1,19 @@
+import { ACHIEVEMENTS } from '../data/achievements';
 import { SCENES_META } from '../data/scenesMeta';
-import type { PanelId, PerfMode, SceneId, TouchMode } from '../types/game';
+import type { AchievementId, PanelId, PerfMode, SceneId, TouchMode } from '../types/game';
 
 interface PanelsProps {
   activePanel: PanelId;
   collected: Set<SceneId>;
+  achievements: Set<AchievementId>;
+  score: number;
+  lampsKnocked: number;
   resScale: number;
   perf: PerfMode;
-  audioOn: boolean;
+  bgmOn: boolean;
+  bgmVolume: number;
+  sfxOn: boolean;
+  sfxVolume: number;
   touchMode: TouchMode;
   fov: number;
   immersive: boolean;
@@ -14,7 +21,10 @@ interface PanelsProps {
   onInspectCollectible: (title: string, body: string) => void;
   onChangeRes: (val: number) => void;
   onChangePerf: (val: PerfMode) => void;
-  onChangeAudio: (val: boolean) => void;
+  onChangeBgmOn: (val: boolean) => void;
+  onChangeBgmVolume: (val: number) => void;
+  onChangeSfxOn: (val: boolean) => void;
+  onChangeSfxVolume: (val: number) => void;
   onChangeTouch: (val: TouchMode) => void;
   onChangeFov: (val: number) => void;
   onToggleImmersive: () => void;
@@ -23,9 +33,15 @@ interface PanelsProps {
 export function Panels({
   activePanel,
   collected,
+  achievements,
+  score,
+  lampsKnocked,
   resScale,
   perf,
-  audioOn,
+  bgmOn,
+  bgmVolume,
+  sfxOn,
+  sfxVolume,
   touchMode,
   fov,
   immersive,
@@ -33,7 +49,10 @@ export function Panels({
   onInspectCollectible,
   onChangeRes,
   onChangePerf,
-  onChangeAudio,
+  onChangeBgmOn,
+  onChangeBgmVolume,
+  onChangeSfxOn,
+  onChangeSfxVolume,
   onChangeTouch,
   onChangeFov,
   onToggleImmersive,
@@ -79,9 +98,46 @@ export function Panels({
         </div>
       </div>
 
+      <div className={`panel${activePanel === 'ach' ? ' open' : ''}`} id="panel-ach">
+        <h3>
+          <span>
+            城市成就 ({achievements.size}/{ACHIEVEMENTS.length})
+          </span>
+          <button type="button" className="btn" onClick={onClose}>
+            关闭
+          </button>
+        </h3>
+        <div className="ach-summary">
+          <div>
+            <span className="ach-sum-lbl">当前总积分</span>
+            <strong className="ach-sum-val">{score}</strong>
+          </div>
+          <div>
+            <span className="ach-sum-lbl">撞倒路灯</span>
+            <strong className="ach-sum-val">{lampsKnocked} 盏</strong>
+          </div>
+        </div>
+        <div className="ach-list" id="ach-list">
+          {ACHIEVEMENTS.map((a) => {
+            const unlocked = achievements.has(a.id);
+            return (
+              <div key={a.id} className={`ach-item ${unlocked ? 'got' : 'lock'}`}>
+                <div className="ach-item-head">
+                  <span className="ach-item-title">{a.title}</span>
+                  <span className="ach-item-pts">
+                    {unlocked ? `已完成 +${a.points}` : `+${a.points}`}
+                  </span>
+                </div>
+                <div className="ach-item-desc">{a.desc}</div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
       <div className={`panel${activePanel === 'set' ? ' open' : ''}`} id="panel-set">
         <h3>
-          <span>画面与操作</span>
+          <span>画面、声音与操作</span>
           <button type="button" className="btn" onClick={onClose}>
             关闭
           </button>
@@ -135,22 +191,66 @@ export function Panels({
         </div>
 
         <div className="set-row">
-          <span>环境音效与脚步</span>
-          <div className="seg" id="seg-audio">
-            <button
-              type="button"
-              className={audioOn ? 'on' : ''}
-              onClick={() => onChangeAudio(true)}
-            >
-              开
-            </button>
-            <button
-              type="button"
-              className={!audioOn ? 'on' : ''}
-              onClick={() => onChangeAudio(false)}
-            >
-              关
-            </button>
+          <span>背景音乐 (BGM)</span>
+          <div className="vol-ctrl">
+            <div className="seg" id="seg-bgm">
+              <button
+                type="button"
+                className={bgmOn ? 'on' : ''}
+                onClick={() => onChangeBgmOn(true)}
+              >
+                开
+              </button>
+              <button
+                type="button"
+                className={!bgmOn ? 'on' : ''}
+                onClick={() => onChangeBgmOn(false)}
+              >
+                关
+              </button>
+            </div>
+            <input
+              type="range"
+              id="rng-bgm"
+              className="vol-slider"
+              aria-label="背景音乐音量"
+              min={0}
+              max={100}
+              value={Math.round(bgmVolume * 100)}
+              onChange={(e) => onChangeBgmVolume(Number(e.target.value) / 100)}
+            />
+          </div>
+        </div>
+
+        <div className="set-row">
+          <span>音效与脚步 (SFX)</span>
+          <div className="vol-ctrl">
+            <div className="seg" id="seg-sfx">
+              <button
+                type="button"
+                className={sfxOn ? 'on' : ''}
+                onClick={() => onChangeSfxOn(true)}
+              >
+                开
+              </button>
+              <button
+                type="button"
+                className={!sfxOn ? 'on' : ''}
+                onClick={() => onChangeSfxOn(false)}
+              >
+                关
+              </button>
+            </div>
+            <input
+              type="range"
+              id="rng-sfx"
+              className="vol-slider"
+              aria-label="音效音量"
+              min={0}
+              max={100}
+              value={Math.round(sfxVolume * 100)}
+              onChange={(e) => onChangeSfxVolume(Number(e.target.value) / 100)}
+            />
           </div>
         </div>
 

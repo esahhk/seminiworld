@@ -176,8 +176,57 @@ export function computeMovementDelta(
   };
 }
 
+export function resolvePlayerTruckCollision(
+  px: number,
+  pz: number,
+  playerPosY: number,
+  playerHeight: number,
+  truck: { x: number; y: number; z: number; yaw: number },
+): [number, number] {
+  const py = playerPosY - playerHeight;
+  if (py + 0.45 > truck.y + 3.05 || py + playerHeight < truck.y) {
+    return [px, pz];
+  }
+  const r = 0.36;
+  const rx = Math.cos(truck.yaw);
+  const rz = -Math.sin(truck.yaw);
+  const bx = Math.sin(truck.yaw);
+  const bz = Math.cos(truck.yaw);
+
+  const dx = px - truck.x;
+  const dz = pz - truck.z;
+  const lx = dx * rx + dz * rz;
+  const lz = dx * bx + dz * bz;
+
+  const minX = -1.16 - r;
+  const maxX = 1.16 + r;
+  const minZ = -3.12 - r;
+  const maxZ = 3.06 + r;
+
+  if (lx > minX && lx < maxX && lz > minZ && lz < maxZ) {
+    const ox1 = lx - minX;
+    const ox2 = maxX - lx;
+    const oz1 = lz - minZ;
+    const oz2 = maxZ - lz;
+    const minO = Math.min(ox1, ox2, oz1, oz2);
+    let nlx = lx;
+    let nlz = lz;
+    if (minO === ox1) {
+      nlx = minX;
+    } else if (minO === ox2) {
+      nlx = maxX;
+    } else if (minO === oz1) {
+      nlz = minZ;
+    } else {
+      nlz = maxZ;
+    }
+    return [truck.x + nlx * rx + nlz * bx, truck.z + nlx * rz + nlz * bz];
+  }
+  return [px, pz];
+}
+
 export function selectBestInteractable<
-  T extends { pos: SimpleVec3; radius: number },
+  T extends { pos: SimpleVec3; radius: number; canInteract?: (() => boolean) | null },
 >(
   interactables: readonly T[],
   playerPos: SimpleVec3,
@@ -188,6 +237,9 @@ export function selectBestInteractable<
   let bestScore = -1;
 
   for (const it of interactables) {
+    if (it.canInteract && !it.canInteract()) {
+      continue;
+    }
     const vx = it.pos.x - playerPos.x;
     const vy = it.pos.y - playerPos.y;
     const vz = it.pos.z - playerPos.z;

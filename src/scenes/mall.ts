@@ -1,7 +1,14 @@
 import type { SceneContext } from './sceneContext';
 import type { SceneInitResult } from '../types/game';
-import { addInstancedMeshes, buildPottedPlant, buildWoodChair } from '../engine/propKit';
-import type { InstanceTransform } from '../engine/propKit';
+import {
+  addContactShadow,
+  addInstancedMeshes,
+  buildDoorAssembly,
+  buildPottedPlant,
+  buildWoodChair,
+  createBatcher,
+  type InstanceTransform,
+} from '../engine/propKit';
 
 export function buildMallScene(ctx: SceneContext): SceneInitResult {
   const {
@@ -11,6 +18,7 @@ export function buildMallScene(ctx: SceneContext): SceneInitResult {
     tex,
     sfx,
     V,
+    track,
     addBox,
     addCylinder,
     addMesh,
@@ -19,7 +27,6 @@ export function buildMallScene(ctx: SceneContext): SceneInitResult {
     addInteract,
     addCollectible,
     addTimedRedirect,
-    colliders,
     updaters,
     sceneIdxById,
     loadScene,
@@ -31,22 +38,23 @@ export function buildMallScene(ctx: SceneContext): SceneInitResult {
   } = ctx;
 
   scene.background = new T.Color(0xe6dfd3);
-  scene.fog = new T.Fog(0xe6dfd3, 20, 68);
-  scene.add(new T.HemisphereLight(0xfffaf0, 0x998c7a, 0.92));
+  scene.fog = new T.Fog(0xe6dfd3, 22, 72);
+  scene.add(new T.HemisphereLight(0xfffaf0, 0x998c7a, 0.96));
 
-  const warmSpot = new T.PointLight(0xffcb85, 1.45, 22);
+  const warmSpot = new T.PointLight(0xffcb85, 1.5, 22);
   warmSpot.position.set(0, 3.8, -5);
   scene.add(warmSpot);
-  const counterBackLightL = new T.PointLight(0xffe1b0, 1.1, 14);
+  const counterBackLightL = new T.PointLight(0xffe1b0, 1.15, 14);
   counterBackLightL.position.set(-3.2, 3.8, -6.8);
   scene.add(counterBackLightL);
-  const counterBackLightR = new T.PointLight(0xffe1b0, 1.1, 14);
+  const counterBackLightR = new T.PointLight(0xffe1b0, 1.15, 14);
   counterBackLightR.position.set(3.2, 3.8, -6.8);
   scene.add(counterBackLightR);
-  const stairLight = new T.PointLight(0xdcebf7, 0.95, 14);
+  const stairLight = new T.PointLight(0xdcebf7, 1.0, 14);
   stairLight.position.set(10.7, 6.2, -3.5);
   scene.add(stairLight);
 
+  const batcher = createBatcher(ctx);
   const bump = tex.bumpNoise('mall_b', 24);
   const flTex = tex.tiles('#e0d9cc', '#d2cabd', '#b6ae9f', 4, 'mall_fl');
   flTex.repeat.set(8, 8);
@@ -54,7 +62,14 @@ export function buildMallScene(ctx: SceneContext): SceneInitResult {
     26,
     0.2,
     24,
-    createMaterial({ map: flTex, bumpMap: bump, bumpScale: 0.008, roughness: 0.34, metalness: 0.05 }),
+    createMaterial({
+      map: flTex,
+      normalMap: tex.tileNormal(4, 'mall_fl_n', 1.4),
+      bumpMap: bump,
+      bumpScale: 0.008,
+      roughness: 0.3,
+      metalness: 0.06,
+    }),
     0,
     -0.1,
     0,
@@ -64,49 +79,70 @@ export function buildMallScene(ctx: SceneContext): SceneInitResult {
   );
   addBox(26, 0.3, 24, createMaterial({ color: 0xf2eee6, roughness: 0.8 }), 0, 8.5, 0, false);
 
+  const cofferMat = createMaterial({ color: 0xe3ddd0, roughness: 0.72 });
+  const skylightMat = createMaterial({ color: 0xfff8ed, emissive: 0xffe8c2, emissiveIntensity: 0.72 });
+  for (let cx = -10; cx <= 10; cx += 5) {
+    batcher.addBox(0.32, 0.36, 22, cofferMat, cx, 8.22, 0, { cast: false, recv: false });
+  }
+  for (let cz = -9; cz <= 9; cz += 6) {
+    batcher.addBox(24, 0.36, 0.32, cofferMat, 0, 8.22, cz, { cast: false, recv: false });
+  }
+  for (const sx of [-5, 0, 5]) {
+    batcher.addBox(3.4, 0.06, 2.2, skylightMat, sx, 8.34, 3.0, { cast: false, recv: false });
+  }
+
   const pendCordMat = createMaterial({ color: 0x26292e });
-  const pendShadeMat = createMaterial({ color: 0xc95a3d, roughness: 0.45 });
-  const pendBulbMat = createMaterial({ color: 0xfff0cc, emissive: 0xffc66e, emissiveIntensity: 1.2 });
+  const pendShadeMat = createMaterial({ color: 0xc95a3d, roughness: 0.38, metalness: 0.18 });
+  const pendBulbMat = createMaterial({ color: 0xfff0cc, emissive: 0xffc66e, emissiveIntensity: 1.25 });
+  const brassMat = createMaterial({ color: 0xd1ae66, metalness: 0.78, roughness: 0.24 });
   for (const px of [-7, -2.5, 2.5, 7]) {
-    addCylinder(0.015, 0.015, 2.2, 6, pendCordMat, px, 7.2, 2.5, false, false);
-    addCylinder(0.08, 0.24, 0.22, 12, pendShadeMat, px, 6.05, 2.5, false, false);
-    addMesh(new T.SphereGeometry(0.07, 8, 8), pendBulbMat, px, 5.95, 2.5, false, false);
+    batcher.add({ geo: new T.CylinderGeometry(0.015, 0.015, 2.2, 6), mat: pendCordMat, x: px, y: 7.2, z: 2.5, cast: false, recv: false });
+    batcher.add({ geo: new T.CylinderGeometry(0.055, 0.055, 0.1, 10), mat: brassMat, x: px, y: 6.18, z: 2.5, cast: false, recv: false });
+    batcher.add({ geo: new T.CylinderGeometry(0.08, 0.25, 0.22, 14), mat: pendShadeMat, x: px, y: 6.04, z: 2.5, cast: false, recv: false });
+    batcher.add({ geo: new T.SphereGeometry(0.072, 10, 8), mat: pendBulbMat, x: px, y: 5.94, z: 2.5, cast: false, recv: false });
   }
 
   const upperConc = createMaterial({
     map: tex.concrete('#9ea2a6', 0.14, 'mall_up'),
+    normalMap: tex.concreteNormal('mall_up_n', 1.25),
     bumpMap: bump,
     bumpScale: 0.012,
+    roughness: 0.84,
   });
-  const glassRailMat = createMaterial({
-    color: 0x88a8b5,
-    transparent: true,
-    opacity: 0.44,
-    roughness: 0.15,
-  });
+  const glassRailMat = track(
+    new T.MeshPhysicalMaterial({
+      color: 0x9ac1cf,
+      transparent: true,
+      opacity: 0.42,
+      roughness: 0.08,
+      clearcoat: 1.0,
+      ior: 1.5,
+    }),
+  );
   const railMetalMat = createMaterial({
     color: 0x5c636b,
-    metalness: 0.62,
-    roughness: 0.32,
+    metalness: 0.7,
+    roughness: 0.28,
   });
 
   addBox(21.7, 0.28, 8.5, upperConc, -2.05, 4.88, -7.75, false, true, true);
   addBox(21.7, 1.05, 0.1, glassRailMat, -2.05, 5.52, -3.55, true);
-  addBox(21.7, 0.06, 0.12, railMetalMat, -2.05, 6.06, -3.55, false);
+  batcher.addBox(21.7, 0.06, 0.12, railMetalMat, -2.05, 6.06, -3.55, { cast: false });
+  batcher.addBox(21.7, 0.12, 0.16, railMetalMat, -2.05, 4.98, -3.55, { cast: false });
   for (let px = -12.0; px <= 8.5; px += 2.05) {
-    addBox(0.06, 1.06, 0.06, railMetalMat, px, 5.52, -3.55, false);
+    batcher.addBox(0.06, 1.06, 0.06, railMetalMat, px, 5.52, -3.55, { cast: false });
   }
 
   addBox(3.8, 0.28, 4.0, upperConc, 10.7, 4.88, -3.85, false, true, true);
   addBox(0.1, 1.05, 1.75, glassRailMat, 8.85, 5.52, -2.72, true);
-  addBox(0.12, 0.06, 1.75, railMetalMat, 8.85, 6.06, -2.72, false);
+  batcher.addBox(0.12, 0.06, 1.75, railMetalMat, 8.85, 6.06, -2.72, { cast: false });
   addBox(1.9, 1.05, 0.1, glassRailMat, 9.8, 5.52, -1.85, true);
-  addBox(1.9, 0.06, 0.12, railMetalMat, 9.8, 6.06, -1.85, false);
+  batcher.addBox(1.9, 0.06, 0.12, railMetalMat, 9.8, 6.06, -1.85, { cast: false });
 
   addBox(3.6, 0.32, 2.4, upperConc, 10.8, 2.34, 4.05, false, true, true);
   addBox(3.6, 2.2, 0.45, createMaterial({ color: 0xbec2c6, roughness: 0.9 }), 10.8, 1.1, 5.05, true);
   addBox(3.6, 1.05, 0.14, glassRailMat, 10.8, 3.02, 5.2, true);
-  addBox(3.6, 0.07, 0.16, railMetalMat, 10.8, 3.56, 5.2, false);
+  batcher.addBox(3.6, 0.07, 0.16, railMetalMat, 10.8, 3.56, 5.2, { cast: false });
 
   addBox(0.22, 6.0, 11.2, createMaterial({ color: 0xd0cec8 }), 12.6, 3.0, -0.3, true);
   addBox(0.22, 4.9, 7.3, createMaterial({ color: 0xd0cec8 }), 9.0, 2.45, 1.75, true);
@@ -120,12 +156,16 @@ export function buildMallScene(ctx: SceneContext): SceneInitResult {
   }
   addInstancedMeshes(ctx, new T.BoxGeometry(1, 1, 1), upperConc, stairTreadTransforms, true, true);
 
-  const railLower = addBox(0.06, 0.08, 5.2, railMetalMat, 10.64, 2.15, 0.65, false);
-  railLower.rotation.x = -0.46;
-  const railUpper = addBox(0.06, 0.08, 5.2, railMetalMat, 10.88, 4.65, 0.4, false);
-  railUpper.rotation.x = 0.46;
+  batcher.addBox(0.06, 0.08, 5.2, railMetalMat, 10.64, 2.15, 0.65, { rx: -0.46, cast: false });
+  batcher.addBox(0.06, 0.08, 5.2, railMetalMat, 10.88, 4.65, 0.4, { rx: 0.46, cast: false });
+  batcher.addBox(0.16, 0.2, 5.3, upperConc, 9.12, 1.18, 0.65, { rx: -0.46, cast: false });
+  batcher.addBox(0.16, 0.2, 5.3, upperConc, 12.48, 3.72, 0.4, { rx: 0.46, cast: false });
 
-  const mallWallMat = createMaterial({ color: 0xddd7cb, roughness: 0.85 });
+  const mallWallMat = createMaterial({
+    color: 0xddd7cb,
+    normalMap: tex.concreteNormal('mall_wn', 0.9),
+    roughness: 0.84,
+  });
   addBox(26.0, 8.6, 0.3, mallWallMat, 0, 4.3, -12.0, true);
   addBox(0.3, 8.6, 24.0, mallWallMat, -12.9, 4.3, 0, true);
   addBox(8.6, 4.88, 0.25, mallWallMat, -8.55, 2.44, -5.5, true);
@@ -133,44 +173,63 @@ export function buildMallScene(ctx: SceneContext): SceneInitResult {
   addBox(0.24, 3.6, 6.4, mallWallMat, 8.8, 6.7, -8.8, true);
 
   addBox(3.8, 3.2, 0.2, createMaterial({ color: 0xc2c5c9 }), 10.7, 6.4, -5.8, true);
-  addBox(1.72, 2.52, 0.16, createMaterial({ color: 0x4b525a, metalness: 0.45 }), 10.7, 6.26, -5.7, false);
-  addBox(1.5, 2.4, 0.14, createMaterial({ color: 0x6e757c, metalness: 0.35 }), 10.7, 6.2, -5.66, false);
-  addBox(0.18, 0.05, 0.06, railMetalMat, 11.2, 6.08, -5.58, false);
+  buildDoorAssembly(ctx, 10.7, 5.0, -5.68, 0, {
+    w: 1.5,
+    h: 2.42,
+    doorHex: 0x6e757c,
+    frameHex: 0x4b525a,
+    glassWindow: true,
+    pushBar: true,
+  });
   addSign(
     1.8,
     0.72,
     tex.sign('写字楼 · 楼上', '#eef2f5', '#2c343d', '会议室 / 茶水间在里', false, 1.8 / 0.72),
     10.7,
-    7.75,
+    7.82,
     -5.64,
   );
 
-  addBox(1.1, 0.85, 1.1, createMaterial({ map: tex.wood('#9c7248', '#73502f') }), 11.6, 0.425, 1.8, true);
-  addBox(0.85, 0.65, 0.85, createMaterial({ map: tex.wood('#8a643d', '#5c4024') }), 11.6, 1.15, 1.8, false);
-  addCylinder(0.24, 0.2, 0.44, 10, createMaterial({ color: 0x4b7ea8, roughness: 0.4 }), 11.6, 0.22, -0.2);
+  const crateMat = createMaterial({ map: tex.wood('#9c7248', '#73502f'), normalMap: tex.woodNormal('mall_cn', 1.5) });
+  addBox(1.1, 0.85, 1.1, crateMat, 11.6, 0.425, 1.8, true);
+  batcher.addBox(0.85, 0.65, 0.85, createMaterial({ map: tex.wood('#8a643d', '#5c4024') }), 11.6, 1.15, 1.8);
+  addContactShadow(ctx, 11.6, 0, 1.8, 1.45, 1.45, 0.36);
+  addCylinder(0.24, 0.2, 0.44, 12, createMaterial({ color: 0x4b7ea8, roughness: 0.36 }), 11.6, 0.22, -0.2);
+  addContactShadow(ctx, 11.6, 0, -0.2, 0.65, 0.65, 0.3);
 
-  addBox(8.5, 1.05, 1.2, createMaterial({ color: 0xc94f35, roughness: 0.55 }), 0, 0.52, -5.5, true);
-  const slatMat = createMaterial({ map: tex.wood('#8c5d3a', '#664023') });
+  addBox(8.5, 1.05, 1.2, createMaterial({ color: 0xc94f35, roughness: 0.52 }), 0, 0.52, -5.5, true);
+  const slatMat = createMaterial({
+    map: tex.wood('#8c5d3a', '#664023'),
+    normalMap: tex.woodNormal('mall_sn', 1.4),
+  });
   const slatTransforms: InstanceTransform[] = [];
   for (let fx = -3.8; fx <= 3.8; fx += 0.95) {
     slatTransforms.push({ x: fx, y: 0.52, z: -4.88 });
   }
   addInstancedMeshes(ctx, new T.BoxGeometry(0.82, 0.86, 0.05), slatMat, slatTransforms, false, false);
-  addBox(
-    8.7,
-    0.1,
-    1.36,
-    createMaterial({ color: 0xf2ebe0, bumpMap: bump, bumpScale: 0.005, roughness: 0.28 }),
-    0,
-    1.08,
-    -5.5,
-    false,
-  );
+  batcher.addBox(8.7, 0.1, 1.36, createMaterial({ color: 0xf2ebe0, bumpMap: bump, bumpScale: 0.005, roughness: 0.26 }), 0, 1.08, -5.5, { cast: false });
+  batcher.addBox(8.52, 0.08, 0.06, railMetalMat, 0, 0.04, -4.87, { cast: false });
+
+  batcher.addBox(2.8, 0.48, 0.04, glassRailMat, -0.2, 1.38, -4.92, { cast: false });
+  batcher.addBox(0.05, 0.5, 0.05, railMetalMat, -1.6, 1.38, -4.92, { cast: false });
+  batcher.addBox(0.05, 0.5, 0.05, railMetalMat, 1.2, 1.38, -4.92, { cast: false });
+
   const shopWallTex = tex.tiles('#e2d9cb', '#d8cebe', '#bfb3a0', 4, 'mall_bw');
   shopWallTex.repeat.set(4, 2);
-  addBox(8.5, 4.2, 0.3, createMaterial({ map: shopWallTex, roughness: 0.62 }), 0, 2.1, -8.2, true);
-  addBox(8.5, 1.05, 0.34, createMaterial({ map: tex.wood('#8c5d3a', '#664023', 'mall_wain'), roughness: 0.7 }), 0, 0.525, -8.18, false);
-  addBox(3.76, 1.14, 0.14, createMaterial({ color: 0x1c1714 }), 0.35, 3.52, -8.04, false);
+  addBox(
+    8.5,
+    4.2,
+    0.3,
+    createMaterial({ map: shopWallTex, normalMap: tex.tileNormal(4, 'mall_bwn', 1.2), roughness: 0.58 }),
+    0,
+    2.1,
+    -8.2,
+    true,
+  );
+  batcher.addBox(8.5, 1.05, 0.34, slatMat, 0, 0.525, -8.18, { cast: false });
+  batcher.addBox(3.76, 1.14, 0.14, createMaterial({ color: 0x1c1714 }), 0.35, 3.52, -8.04, { cast: false });
+  batcher.addBox(1.62, 0.82, 0.1, createMaterial({ color: 0x1c1714 }), -3.38, 3.48, -8.02, { cast: false });
+  batcher.addBox(1.62, 0.82, 0.1, createMaterial({ color: 0x1c1714 }), 3.2, 3.48, -8.02, { cast: false });
   addSign(
     3.6,
     1.0,
@@ -205,37 +264,52 @@ export function buildMallScene(ctx: SceneContext): SceneInitResult {
     0,
   );
 
-  const hoodSteel = createMaterial({ color: 0xadb4b9, metalness: 0.72, roughness: 0.28 });
-  addBox(2.0, 0.4, 0.98, hoodSteel, -2.1, 2.22, -7.25, false);
-  addBox(0.54, 1.75, 0.52, hoodSteel, -2.1, 3.25, -7.75, false);
+  const hoodSteel = createMaterial({ color: 0xb6bdc2, metalness: 0.76, roughness: 0.25 });
+  batcher.addBox(2.0, 0.4, 0.98, hoodSteel, -2.1, 2.22, -7.25);
+  batcher.addBox(0.54, 1.75, 0.52, hoodSteel, -2.1, 3.25, -7.75);
   addBox(2.0, 0.85, 0.96, createMaterial({ color: 0x8c9296, metalness: 0.65, roughness: 0.35 }), -2.1, 0.45, -7.25, true);
   addBox(0.95, 0.85, 0.9, hoodSteel, 0.1, 0.45, -7.2, true);
-  addBox(0.75, 0.08, 0.7, createMaterial({ color: 0x3b4046 }), 0.1, 0.9, -7.2, false);
+  batcher.addBox(0.75, 0.08, 0.7, createMaterial({ color: 0x3b4046 }), 0.1, 0.9, -7.2, { cast: false });
+  batcher.addBox(0.58, 0.14, 0.5, createMaterial({ color: 0xd99e3b }), 0.1, 0.97, -7.2, { cast: false });
+  batcher.addBox(0.06, 0.36, 0.04, hoodSteel, 0.1, 1.15, -7.45, { cast: false });
   addBox(1.1, 1.55, 0.8, createMaterial({ color: 0x4b5157, metalness: 0.55 }), 3.1, 0.78, -7.1, true);
-  addBox(0.05, 0.6, 0.04, hoodSteel, 2.68, 0.95, -6.68, false);
+  batcher.addBox(0.05, 0.6, 0.04, hoodSteel, 2.68, 0.95, -6.68, { cast: false });
 
-  addBox(0.55, 0.08, 0.48, createMaterial({ color: 0xf2f0e8 }), -2.75, 1.16, -5.3, false);
-  addBox(0.32, 0.03, 0.08, createMaterial({ color: 0x9aa1a6, metalness: 0.75 }), -2.4, 1.15, -5.3, false);
-  addBox(0.52, 0.9, 0.06, createMaterial({ color: 0xd9dde0 }), 2.9, 1.25, -5.4, false);
+  batcher.addBox(0.55, 0.08, 0.48, createMaterial({ color: 0xf2f0e8 }), -2.75, 1.16, -5.3, { cast: false });
+  batcher.addBox(0.32, 0.03, 0.08, hoodSteel, -2.4, 1.15, -5.3, { cast: false });
+  batcher.addBox(0.52, 0.9, 0.06, createMaterial({ color: 0xd9dde0 }), 2.9, 1.25, -5.4, { cast: false });
 
-  addBox(0.34, 0.06, 0.38, createMaterial({ color: 0x262b30 }), -1.9, 1.16, -5.4, false);
-  addBox(0.06, 0.24, 0.32, createMaterial({ color: 0x202428 }), -1.9, 1.32, -5.4, false);
-  addBox(0.07, 0.18, 0.28, createMaterial({ color: 0x62b4e6, emissive: 0x2a668a, emissiveIntensity: 0.4 }), -1.89, 1.33, -5.4, false);
+  batcher.addBox(0.34, 0.06, 0.38, createMaterial({ color: 0x262b30 }), -1.9, 1.16, -5.4, { cast: false });
+  batcher.addBox(0.06, 0.24, 0.32, createMaterial({ color: 0x202428 }), -1.9, 1.32, -5.4, { cast: false });
+  batcher.addBox(
+    0.07,
+    0.18,
+    0.28,
+    createMaterial({ color: 0x62b4e6, emissive: 0x2a668a, emissiveIntensity: 0.52 }),
+    -1.89,
+    1.33,
+    -5.4,
+    { cast: false },
+  );
 
-  addBox(0.42, 0.58, 0.42, hoodSteel, 2.35, 1.42, -5.5, false);
-  addBox(0.44, 0.12, 0.44, createMaterial({ color: 0xc93b2b }), 2.35, 1.66, -5.5, false);
+  batcher.addBox(0.46, 0.62, 0.44, hoodSteel, 2.35, 1.44, -5.5);
+  batcher.addBox(0.48, 0.12, 0.46, createMaterial({ color: 0xc93b2b }), 2.35, 1.72, -5.5, { cast: false });
+  batcher.addBox(0.42, 0.04, 0.14, railMetalMat, 2.35, 1.16, -5.24, { cast: false });
+  for (const nz of [-0.12, 0, 0.12]) {
+    batcher.add({ geo: new T.CylinderGeometry(0.018, 0.014, 0.1, 8), mat: railMetalMat, x: 2.35 + nz, y: 1.38, z: -5.24, cast: false, recv: false });
+  }
 
-  const patty = addCylinder(0.18, 0.18, 0.06, 12, createMaterial({ color: 0x5a2e1c, roughness: 0.85 }), -2.1, 0.92, -7.25);
+  const patty = addCylinder(0.18, 0.18, 0.06, 14, createMaterial({ color: 0x5a2e1c, roughness: 0.85 }), -2.1, 0.92, -7.25);
   let sizzleOn = false;
   addCylinder(0.11, 0.14, 0.08, 12, createMaterial({ color: 0xe0c170, metalness: 0.82, roughness: 0.2 }), 1.8, 1.17, -5.2);
-  addBox(0.66, 0.04, 0.4, createMaterial({ color: 0xb8482f }), 0.6, 1.15, -5.3, false);
+  batcher.addBox(0.66, 0.04, 0.4, createMaterial({ color: 0xb8482f }), 0.6, 1.15, -5.3, { cast: false });
   const bunMat = createMaterial({ color: 0xd99c52, roughness: 0.72 });
-  addCylinder(0.13, 0.12, 0.045, 14, bunMat, 0.46, 1.19, -5.3);
-  addCylinder(0.13, 0.13, 0.028, 14, createMaterial({ color: 0x54301f, roughness: 0.85 }), 0.46, 1.225, -5.3);
-  addBox(0.24, 0.014, 0.24, createMaterial({ color: 0xf2bf49, roughness: 0.45 }), 0.46, 1.242, -5.3, false).rotation.y = 0.4;
-  addCylinder(0.135, 0.135, 0.018, 12, createMaterial({ color: 0x62a84b, roughness: 0.8 }), 0.46, 1.255, -5.3);
-  addCylinder(0.138, 0.115, 0.05, 14, bunMat, 0.46, 1.285, -5.3);
-  addBox(0.14, 0.14, 0.08, createMaterial({ color: 0xc93b2b }), 0.72, 1.23, -5.3, false);
+  batcher.add({ geo: new T.CylinderGeometry(0.13, 0.12, 0.045, 14), mat: bunMat, x: 0.46, y: 1.19, z: -5.3, cast: false });
+  batcher.add({ geo: new T.CylinderGeometry(0.13, 0.13, 0.028, 14), mat: createMaterial({ color: 0x54301f, roughness: 0.85 }), x: 0.46, y: 1.225, z: -5.3, cast: false });
+  batcher.addBox(0.24, 0.014, 0.24, createMaterial({ color: 0xf2bf49, roughness: 0.45 }), 0.46, 1.242, -5.3, { ry: 0.4, cast: false });
+  batcher.add({ geo: new T.CylinderGeometry(0.135, 0.135, 0.018, 12), mat: createMaterial({ color: 0x62a84b, roughness: 0.8 }), x: 0.46, y: 1.255, z: -5.3, cast: false });
+  batcher.add({ geo: new T.CylinderGeometry(0.138, 0.115, 0.05, 14), mat: bunMat, x: 0.46, y: 1.285, z: -5.3, cast: false });
+  batcher.addBox(0.14, 0.14, 0.08, createMaterial({ color: 0xc93b2b }), 0.72, 1.23, -5.3, { cast: false });
 
   const fryMat = createMaterial({ color: 0xf0c246, roughness: 0.75 });
   const frontFryTransforms: InstanceTransform[] = [];
@@ -244,9 +318,9 @@ export function buildMallScene(ctx: SceneContext): SceneInitResult {
   }
   addInstancedMeshes(ctx, new T.BoxGeometry(0.022, 0.14, 0.022), fryMat, frontFryTransforms, false, false);
   const hashMat = createMaterial({ color: 0xd99938, roughness: 0.88 });
-  addBox(0.16, 0.04, 0.1, hashMat, 0.8, 1.19, -5.2, false);
-  addBox(0.16, 0.04, 0.1, hashMat, 0.82, 1.23, -5.2, false).rotation.y = 0.2;
-  addBox(0.85, 0.12, 0.52, createMaterial({ color: 0xcfd4d8, metalness: 0.62 }), -0.65, 1.19, -5.35, false);
+  batcher.addBox(0.16, 0.04, 0.1, hashMat, 0.8, 1.19, -5.2, { cast: false });
+  batcher.addBox(0.16, 0.04, 0.1, hashMat, 0.82, 1.23, -5.2, { ry: 0.2, cast: false });
+  batcher.addBox(0.85, 0.12, 0.52, createMaterial({ color: 0xcfd4d8, metalness: 0.62 }), -0.65, 1.19, -5.35, { cast: false });
   const trayHashTransforms: InstanceTransform[] = [];
   for (let i = 0; i < 4; i++) {
     trayHashTransforms.push({ x: -0.88 + i * 0.16, y: 1.27, z: -5.28 });
@@ -268,23 +342,36 @@ export function buildMallScene(ctx: SceneContext): SceneInitResult {
     false,
   );
 
+  const tblWood = createMaterial({
+    map: tex.wood('#a67c52', '#7c5935'),
+    normalMap: tex.woodNormal('mall_tn', 1.4),
+    roughness: 0.56,
+  });
   for (const x of [-7, 7]) {
-    addBox(1.5, 0.08, 1.2, createMaterial({ map: tex.wood('#a67c52', '#7c5935') }), x, 0.72, 2.5, true);
-    addCylinder(0.08, 0.1, 0.7, 10, railMetalMat, x, 0.35, 2.5);
-    addCylinder(0.32, 0.34, 0.04, 12, railMetalMat, x, 0.02, 2.5);
+    addBox(1.5, 0.08, 1.2, tblWood, x, 0.72, 2.5, true);
+    batcher.add({ geo: new T.CylinderGeometry(0.08, 0.1, 0.7, 10), mat: railMetalMat, x, y: 0.35, z: 2.5 });
+    batcher.add({ geo: new T.CylinderGeometry(0.32, 0.34, 0.04, 12), mat: railMetalMat, x, y: 0.02, z: 2.5 });
+    addContactShadow(ctx, x, 0, 2.5, 1.85, 1.55, 0.38);
     buildWoodChair(ctx, x - 1.05, 0, 2.5, -Math.PI / 2, '#946a42', 0xbd563d);
     buildWoodChair(ctx, x + 1.05, 0, 2.5, Math.PI / 2, '#946a42', 0xbd563d);
 
-    addBox(0.45, 0.03, 0.32, createMaterial({ color: 0xb8482f }), x, 0.77, 2.5, false);
-    addBox(0.14, 0.13, 0.07, createMaterial({ color: 0xc93b2b }), x - 0.1, 0.84, 2.5, false);
-    addBox(0.15, 0.04, 0.09, hashMat, x + 0.1, 0.81, 2.48, false);
-    addCylinder(0.04, 0.03, 0.14, 10, createMaterial({ color: 0xf4f0e8 }), x + 0.14, 0.84, 2.6, false);
+    batcher.addBox(0.45, 0.03, 0.32, createMaterial({ color: 0xb8482f }), x, 0.77, 2.5, { cast: false });
+    batcher.addBox(0.14, 0.13, 0.07, createMaterial({ color: 0xc93b2b }), x - 0.1, 0.84, 2.5, { cast: false });
+    batcher.addBox(0.15, 0.04, 0.09, hashMat, x + 0.1, 0.81, 2.48, { cast: false });
+    batcher.add({ geo: new T.CylinderGeometry(0.04, 0.03, 0.14, 10), mat: createMaterial({ color: 0xf4f0e8 }), x: x + 0.14, y: 0.84, z: 2.6, cast: false });
+    batcher.addBox(0.1, 0.12, 0.08, hoodSteel, x - 0.52, 0.82, 2.1, { cast: false });
+    batcher.add({ geo: new T.CylinderGeometry(0.025, 0.028, 0.09, 8), mat: brassMat, x: x - 0.52, y: 0.8, z: 2.26, cast: false });
   }
   addBox(0.65, 1.05, 0.65, createMaterial({ color: 0x7c7468 }), 5.2, 0.52, -3.8, true);
-  addBox(0.55, 0.04, 0.55, createMaterial({ color: 0x9c8f7d }), 5.2, 1.06, -3.8, false);
-  addBox(0.4, 0.2, 0.04, railMetalMat, 5.2, 0.78, -3.46, false);
+  batcher.addBox(0.55, 0.04, 0.55, createMaterial({ color: 0x9c8f7d }), 5.2, 1.06, -3.8, { cast: false });
+  batcher.addBox(0.4, 0.2, 0.04, railMetalMat, 5.2, 0.78, -3.46, { cast: false });
+  addContactShadow(ctx, 5.2, 0, -3.8, 0.95, 0.95, 0.35);
   buildPottedPlant(ctx, -8.2, 0, -3.0, 1.55, 0x857869);
+  addContactShadow(ctx, -8.2, 0, -3.0, 1.05, 1.05, 0.36);
   buildPottedPlant(ctx, 8.2, 0, -3.0, 1.55, 0x857869);
+  addContactShadow(ctx, 8.2, 0, -3.0, 1.05, 1.05, 0.36);
+
+  batcher.flush();
 
   let orderCount = 83;
   let eggStep = 0;

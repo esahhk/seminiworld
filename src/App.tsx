@@ -9,9 +9,12 @@ import { BOOKS } from './data/books';
 import { SCENES_META } from './data/scenesMeta';
 import { createGameEngine } from './engine/GameEngine';
 import type {
+  AchievementDef,
+  AchievementId,
   BookKey,
   EngineCallbacks,
   GameEngineHandle,
+  HudScoreState,
   ModalAction,
   ModalConfig,
   PanelId,
@@ -43,6 +46,13 @@ export default function App() {
     resScale: 1,
     perf: 'high',
     audioOn: true,
+    bgmOn: true,
+    bgmVolume: 0.55,
+    sfxOn: true,
+    sfxVolume: 0.8,
+    score: 0,
+    lampsKnocked: 0,
+    achievements: new Set<AchievementId>(),
     touchMode: 'auto',
     fov: 68,
     zoomActive: false,
@@ -70,6 +80,12 @@ export default function App() {
     rpmPct: 14,
     driftDeg: 0,
   });
+  const [scoreState, setScoreState] = useState<HudScoreState>({
+    score: 0,
+    lampsKnocked: 0,
+    unlockedIds: [],
+  });
+  const [toastAch, setToastAch] = useState<AchievementDef | null>(null);
   const [whisperText, setWhisperText] = useState('');
   const [whisperVisible, setWhisperVisible] = useState(false);
   const [collected, setCollected] = useState<Set<SceneId>>(() => new Set());
@@ -80,7 +96,10 @@ export default function App() {
 
   const [resScale, setResScale] = useState(1);
   const [perf, setPerf] = useState<PerfMode>('high');
-  const [audioOn, setAudioOn] = useState(true);
+  const [bgmOn, setBgmOn] = useState(true);
+  const [bgmVolume, setBgmVolume] = useState(0.55);
+  const [sfxOn, setSfxOn] = useState(true);
+  const [sfxVolume, setSfxVolume] = useState(0.8);
   const [touchMode, setTouchMode] = useState<TouchMode>('auto');
   const [fov, setFov] = useState(68);
   const [immersive, setImmersive] = useState(false);
@@ -99,6 +118,7 @@ export default function App() {
   const [engineAttempt, setEngineAttempt] = useState(0);
 
   const whisperTimerRef = useRef<number | null>(null);
+  const achTimerRef = useRef<number | null>(null);
   const lastScrollTopRef = useRef(0);
   const touchModeRef = useRef<TouchMode>(touchMode);
   const lastInputTouchRef = useRef(lastInputTouch);
@@ -307,6 +327,8 @@ export default function App() {
     onSceneLoaded: () => {},
     onWhisper: () => {},
     onCollect: () => {},
+    onScoreChange: () => {},
+    onAchievementUnlock: () => {},
     onVehicleState: () => {},
     onOpenModal: () => {},
     onUpdateModalText: () => {},
@@ -332,6 +354,19 @@ export default function App() {
       setCollected(new Set(stateRef.current.collected));
       showWhisper(`拾得「${item}」：${desc}`, 4500);
       void id;
+    },
+    onScoreChange: (nextScore) => {
+      setScoreState(nextScore);
+    },
+    onAchievementUnlock: (ach) => {
+      setToastAch(ach);
+      if (achTimerRef.current !== null) {
+        window.clearTimeout(achTimerRef.current);
+      }
+      achTimerRef.current = window.setTimeout(() => {
+        setToastAch(null);
+        achTimerRef.current = null;
+      }, 3600);
     },
     onVehicleState: (vs) => {
       setVehicleState(vs);
@@ -390,6 +425,9 @@ export default function App() {
     return () => {
       if (whisperTimerRef.current !== null) {
         window.clearTimeout(whisperTimerRef.current);
+      }
+      if (achTimerRef.current !== null) {
+        window.clearTimeout(achTimerRef.current);
       }
     };
   }, []);
@@ -457,10 +495,15 @@ export default function App() {
     closeModal();
     closePanels();
     setCollected(new Set());
+    setScoreState({ score: 0, lampsKnocked: 0, unlockedIds: [] });
+    setToastAch(null);
     if (engineRef.current) {
       engineRef.current.resetSceneAndState();
     } else {
       stateRef.current.collected.clear();
+      stateRef.current.score = 0;
+      stateRef.current.lampsKnocked = 0;
+      stateRef.current.achievements.clear();
       stateRef.current.bookState = {};
       stateRef.current.studioImg = null;
       stateRef.current.roadBridge = false;
@@ -540,6 +583,8 @@ export default function App() {
         sceneName={curMeta.name}
         inCity={inCity}
         vehicle={vehicleState}
+        scoreState={scoreState}
+        toastAch={toastAch}
         whisperText={whisperText}
         whisperVisible={whisperVisible}
         collectedCount={collected.size}
@@ -579,9 +624,15 @@ export default function App() {
       <Panels
         activePanel={activePanel}
         collected={collected}
+        achievements={stateRef.current.achievements}
+        score={scoreState.score}
+        lampsKnocked={scoreState.lampsKnocked}
         resScale={resScale}
         perf={perf}
-        audioOn={audioOn}
+        bgmOn={bgmOn}
+        bgmVolume={bgmVolume}
+        sfxOn={sfxOn}
+        sfxVolume={sfxVolume}
         touchMode={touchMode}
         fov={fov}
         immersive={immersive}
@@ -595,9 +646,21 @@ export default function App() {
           setPerf(v);
           engineRef.current?.setPerf(v);
         }}
-        onChangeAudio={(on) => {
-          setAudioOn(on);
-          engineRef.current?.setAudio(on);
+        onChangeBgmOn={(on) => {
+          setBgmOn(on);
+          engineRef.current?.setBgmOn(on);
+        }}
+        onChangeBgmVolume={(v) => {
+          setBgmVolume(v);
+          engineRef.current?.setBgmVolume(v);
+        }}
+        onChangeSfxOn={(on) => {
+          setSfxOn(on);
+          engineRef.current?.setSfxOn(on);
+        }}
+        onChangeSfxVolume={(v) => {
+          setSfxVolume(v);
+          engineRef.current?.setSfxVolume(v);
         }}
         onChangeTouch={(mode) => {
           setTouchMode(mode);

@@ -1,7 +1,11 @@
 import type { SceneContext } from './sceneContext';
 import type { SceneInitResult } from '../types/game';
-import { addInstancedMeshes } from '../engine/propKit';
-import type { InstanceTransform } from '../engine/propKit';
+import {
+  addContactShadow,
+  addInstancedMeshes,
+  createBatcher,
+  type InstanceTransform,
+} from '../engine/propKit';
 
 export function buildHellstoneScene(ctx: SceneContext): SceneInitResult {
   const {
@@ -27,22 +31,24 @@ export function buildHellstoneScene(ctx: SceneContext): SceneInitResult {
   } = ctx;
 
   scene.background = new T.Color(0x22100c);
-  scene.fog = new T.FogExp2(0x28120e, 0.028);
+  scene.fog = new T.FogExp2(0x28120e, 0.025);
   scene.add(new T.AmbientLight(0x6e2f23, 1.05));
-  scene.add(new T.HemisphereLight(0x8c4c3a, 0x361610, 0.72));
-  const lavaLight = new T.PointLight(0xff5a24, 2.3, 34);
+  scene.add(new T.HemisphereLight(0x8c4c3a, 0x361610, 0.74));
+  const lavaLight = new T.PointLight(0xff5a24, 2.35, 34);
   lavaLight.position.set(0, 3.4, 0);
   scene.add(lavaLight);
-  const fireLight = new T.PointLight(0xff7729, 2.3, 16);
+  const fireLight = new T.PointLight(0xff7729, 2.35, 16);
   fireLight.position.set(0, 2.4, -4.5);
   scene.add(fireLight);
-  const crateGlow = new T.PointLight(0xffb478, 1.05, 8);
+  const crateGlow = new T.PointLight(0xffb478, 1.1, 8);
   crateGlow.position.set(8.2, 0.95, 2.6);
   scene.add(crateGlow);
-  const springGlow = new T.PointLight(0x94c2b8, 0.9, 14);
+  const springGlow = new T.PointLight(0x94c2b8, 0.95, 14);
   springGlow.position.set(8.2, 1.6, -5.8);
   scene.add(springGlow);
 
+  const batcher = createBatcher(ctx);
+  const rockNorm = tex.rockNormal('hell_rn', 2.8);
   const lavaTex = tex.lava();
   lavaTex.repeat.set(5, 5);
   addBox(
@@ -51,9 +57,10 @@ export function buildHellstoneScene(ctx: SceneContext): SceneInitResult {
     14,
     createMaterial({
       map: lavaTex,
+      normalMap: rockNorm,
       bumpMap: tex.bumpNoise('hell_b', 28),
       bumpScale: 0.022,
-      roughness: 0.88,
+      roughness: 0.86,
       emissive: 0x6e1a07,
       emissiveIntensity: 0.45,
     }),
@@ -64,45 +71,48 @@ export function buildHellstoneScene(ctx: SceneContext): SceneInitResult {
     false,
     true,
   );
-  addMesh(
-    new T.PlaneGeometry(92, 92),
-    createMaterial({
-      color: 0x6a1b08,
-      emissive: 0xc93b12,
-      emissiveIntensity: 0.65,
-      roughness: 0.9,
-    }),
-    0,
-    -1.8,
-    0,
-    false,
-    false,
-  ).rotation.x = -Math.PI / 2;
+  const calderaMat = createMaterial({
+    color: 0x6a1b08,
+    emissive: 0xc93b12,
+    emissiveIntensity: 0.65,
+    roughness: 0.9,
+  });
+  addMesh(new T.PlaneGeometry(92, 92), calderaMat, 0, -1.8, 0, false, false).rotation.x = -Math.PI / 2;
 
-  const rimMat = createMaterial({ color: 0x3a2624, roughness: 0.92 });
+  const rimMat = createMaterial({ color: 0x3a2624, normalMap: rockNorm, roughness: 0.9 });
   for (const [rx, rz, rw, rd] of [
     [0, -7.05, 14.3, 0.35],
     [0, 7.05, 14.3, 0.35],
     [-7.05, 0, 0.35, 14.3],
     [7.05, 0, 0.35, 14.3],
   ]) {
-    addBox(rw, 0.24, rd, rimMat, rx, -0.04, rz, false);
+    batcher.addBox(rw, 0.24, rd, rimMat, rx, -0.04, rz, { cast: false });
   }
 
   const lowShelfMat = createMaterial({
     map: tex.concrete('#463230', 0.25, 'hell_low'),
+    normalMap: rockNorm,
     bumpMap: tex.bumpNoise('hell_lb', 22),
     bumpScale: 0.016,
-    roughness: 0.9,
+    roughness: 0.88,
   });
   addBox(5.5, 1.0, 16, lowShelfMat, -9.5, -0.85, 0, true, false, true);
   addBox(5.5, 1.0, 16, lowShelfMat, 9.5, -0.85, 0, true, false, true);
   addBox(16, 1.0, 5.5, lowShelfMat, 0, -0.85, -9.5, true, false, true);
   addBox(16, 1.0, 5.5, lowShelfMat, 0, -0.85, 9.5, true, false, true);
 
-  const highShelfMat = createMaterial({ color: 0x3b2825, roughness: 0.9 });
+  const highShelfMat = createMaterial({ color: 0x3b2825, normalMap: rockNorm, roughness: 0.9 });
   addBox(5.6, 0.45, 5.6, highShelfMat, -8.5, 0.225, 6.2, false, true, true);
   addBox(2.0, 0.22, 1.8, highShelfMat, -6.2, -0.1, 6.2, false, true, true);
+
+  const outerSpires: InstanceTransform[] = [];
+  for (let i = 0; i < 18; i++) {
+    const a = (i / 18) * Math.PI * 2;
+    const rad = 16.5 + (i % 3) * 2.5;
+    const h = 4.5 + (i % 5) * 1.8;
+    outerSpires.push({ x: Math.cos(a) * rad, y: h * 0.4 - 1.5, z: Math.sin(a) * rad, ry: a, sx: 1.4, sy: h, sz: 1.4 });
+  }
+  addInstancedMeshes(ctx, new T.CylinderGeometry(0.45, 1.1, 1.0, 6), rimMat, outerSpires, false, false);
 
   const crackMats = [
     createMaterial({ color: 0xff5e24, emissive: 0xff4212, emissiveIntensity: 0.95 }),
@@ -118,22 +128,22 @@ export function buildHellstoneScene(ctx: SceneContext): SceneInitResult {
     const cr = addBox(len, 0.04, 0.14, crackMats[idx % 2], cx, 0.01, cz, false, false, false);
     cr.rotation.y = ang;
   });
-  addBox(1.8, 0.03, 1.3, createMaterial({ color: 0xc9b458, roughness: 0.95 }), 3.8, 0.015, -2.5, false);
-  addBox(1.5, 0.03, 1.2, createMaterial({ color: 0xd4cfc4, roughness: 0.95 }), -3.2, 0.015, 3.6, false);
+  batcher.addBox(1.8, 0.03, 1.3, createMaterial({ color: 0xc9b458, roughness: 0.95 }), 3.8, 0.015, -2.5, { cast: false });
+  batcher.addBox(1.5, 0.03, 1.2, createMaterial({ color: 0xd4cfc4, roughness: 0.95 }), -3.2, 0.015, 3.6, { cast: false });
 
   const obsMat = createMaterial({
     map: tex.concrete('#5c494b', 0.24, 'hell_obs'),
+    normalMap: rockNorm,
     bumpMap: tex.bumpNoise('obs_b', 20),
     bumpScale: 0.02,
-    roughness: 0.78,
-    metalness: 0.08,
+    roughness: 0.74,
+    metalness: 0.1,
   });
   function addBasaltPillar(px: number, pz: number, w: number, h: number, ry = 0) {
-    const p = addCylinder(w * 0.56, w * 0.66, h, 6, obsMat, px, h / 2, pz, true, true);
-    p.rotation.y = ry;
-    const cap = addCylinder(w * 0.44, w * 0.56, h * 0.18, 6, obsMat, px, h + h * 0.08, pz, true);
-    cap.rotation.y = ry + 0.3;
-    addBox(w * 0.32, h * 0.42, w * 0.32, obsMat, px + w * 0.36, h * 0.21, pz + w * 0.28, false);
+    batcher.add({ geo: new T.CylinderGeometry(w * 0.56, w * 0.66, h, 6), mat: obsMat, x: px, y: h / 2, z: pz, ry });
+    batcher.add({ geo: new T.CylinderGeometry(w * 0.44, w * 0.56, h * 0.18, 6), mat: obsMat, x: px, y: h + h * 0.08, z: pz, ry: ry + 0.3 });
+    batcher.addBox(w * 0.32, h * 0.42, w * 0.32, obsMat, px + w * 0.36, h * 0.21, pz + w * 0.28, { cast: false });
+    addContactShadow(ctx, px, 0, pz, w * 1.4, w * 1.4, 0.4);
   }
   addBasaltPillar(-4.5, -4.5, 2.0, 4.4, 0.2);
   addBasaltPillar(4.8, -4.2, 1.7, 3.5, -0.4);
@@ -153,19 +163,36 @@ export function buildHellstoneScene(ctx: SceneContext): SceneInitResult {
   addBox(2.8, 0.45, 2.4, obsMat, 0, 0.22, -4.5, false, true, true);
   addBox(1.55, 0.65, 1.55, obsMat, 0, 0.75, -4.5, true);
 
-  addCylinder(1.65, 1.85, 0.22, 16, createMaterial({ color: 0x614b3c, roughness: 0.9 }), 8.2, -0.3, -5.8, false, true);
-  addCylinder(1.42, 1.55, 0.26, 16, createMaterial({ color: 0x45342d, roughness: 0.9 }), 8.2, -0.24, -5.8, false, true);
+  const springRimProfile = [
+    new T.Vector2(1.2, 0.0),
+    new T.Vector2(1.88, 0.0),
+    new T.Vector2(1.76, 0.14),
+    new T.Vector2(1.55, 0.24),
+    new T.Vector2(1.24, 0.28),
+    new T.Vector2(1.18, 0.05),
+  ];
+  batcher.add({
+    geo: new T.LatheGeometry(springRimProfile, 22),
+    mat: createMaterial({ color: 0x6b533e, normalMap: rockNorm, roughness: 0.88 }),
+    x: 8.2,
+    y: -0.36,
+    z: -5.8,
+    cast: false,
+  });
   const springWater = addCylinder(
     1.22,
     1.22,
     0.06,
-    16,
-    createMaterial({
-      color: 0x3b7275,
-      emissive: 0x2a544f,
-      emissiveIntensity: 0.35,
-      roughness: 0.14,
-    }),
+    18,
+    track(
+      new T.MeshPhysicalMaterial({
+        color: 0x3b7275,
+        emissive: 0x2a544f,
+        emissiveIntensity: 0.36,
+        roughness: 0.08,
+        clearcoat: 1.0,
+      }),
+    ),
     8.2,
     -0.16,
     -5.8,
@@ -203,44 +230,49 @@ export function buildHellstoneScene(ctx: SceneContext): SceneInitResult {
   }
   const _steamDummy = new T.Object3D();
 
-  const rustMat = createMaterial({ color: 0x85684d, metalness: 0.42, roughness: 0.62 });
-  const ironMat = createMaterial({ color: 0x2d2a28, metalness: 0.65, roughness: 0.4 });
+  const rustMat = createMaterial({ color: 0x85684d, normalMap: rockNorm, metalness: 0.45, roughness: 0.58 });
+  const ironMat = createMaterial({ color: 0x2d2a28, metalness: 0.68, roughness: 0.38 });
+  const brassMat = createMaterial({ color: 0xd1b36b, metalness: 0.78, roughness: 0.24 });
   addBox(1.0, 0.58, 0.7, rustMat, 8.6, -0.06, 2.6, true);
+  addContactShadow(ctx, 8.6, -0.35, 2.6, 1.35, 0.95, 0.38);
   for (const cx of [-0.47, 0.47]) {
     for (const cz of [-0.32, 0.32]) {
-      addBox(0.08, 0.6, 0.08, ironMat, 8.6 + cx, -0.06, 2.6 + cz, false);
+      batcher.addBox(0.08, 0.6, 0.08, ironMat, 8.6 + cx, -0.06, 2.6 + cz, { cast: false });
     }
   }
-  const crateLid = addBox(1.02, 0.1, 0.72, createMaterial({ color: 0xd9cfb8, roughness: 0.78 }), 8.6, 0.28, 2.86, false);
-  crateLid.rotation.x = -0.75;
-  addBox(0.16, 0.12, 0.06, createMaterial({ color: 0xd1b36b, metalness: 0.75, roughness: 0.25 }), 8.6, 0.16, 2.24, false);
-  const vialMat = createMaterial({
-    color: 0xa6d8e0,
-    emissive: 0x45737d,
-    emissiveIntensity: 0.45,
-    transparent: true,
-    opacity: 0.8,
-  });
+  batcher.addBox(1.02, 0.1, 0.72, createMaterial({ color: 0xd9cfb8, roughness: 0.78 }), 8.6, 0.28, 2.86, { rx: -0.75, cast: false });
+  batcher.addBox(0.16, 0.12, 0.06, brassMat, 8.6, 0.16, 2.24, { cast: false });
+  const vialMat = track(
+    new T.MeshPhysicalMaterial({
+      color: 0xa6d8e0,
+      emissive: 0x45737d,
+      emissiveIntensity: 0.48,
+      transparent: true,
+      opacity: 0.82,
+      roughness: 0.08,
+      clearcoat: 1.0,
+    }),
+  );
   const corkMat = createMaterial({ color: 0x9c7248, roughness: 0.85 });
   for (const vx of [8.42, 8.6, 8.76]) {
-    addCylinder(0.04, 0.04, 0.22, 8, vialMat, vx, 0.3, 2.55);
-    addCylinder(0.036, 0.036, 0.04, 8, corkMat, vx, 0.42, 2.55);
+    batcher.add({ geo: new T.CylinderGeometry(0.04, 0.04, 0.22, 8), mat: vialMat, x: vx, y: 0.3, z: 2.55, cast: false });
+    batcher.add({ geo: new T.CylinderGeometry(0.036, 0.036, 0.04, 8), mat: corkMat, x: vx, y: 0.42, z: 2.55, cast: false });
   }
 
-  const leg1 = addCylinder(0.028, 0.025, 1.5, 6, ironMat, -7.8, 0.05, -5.6);
-  leg1.rotation.set(1.2, 0.4, 0.8);
-  const leg2 = addCylinder(0.028, 0.025, 1.4, 6, ironMat, -8.1, 0.05, -5.9);
-  leg2.rotation.set(1.4, -0.5, 0.5);
-  const leg3 = addCylinder(0.028, 0.025, 1.45, 6, ironMat, -7.95, 0.04, -5.75);
-  leg3.rotation.set(1.5, 0.1, -0.6);
-  addBox(0.46, 0.04, 0.62, createMaterial({ color: 0xc2b69e, roughness: 0.9 }), -8.4, 0.55, 6.2, false).rotation.x = 0.65;
-  addBox(0.24, 0.05, 0.08, ironMat, -8.4, 0.72, 6.02, false);
+  batcher.add({ geo: new T.CylinderGeometry(0.028, 0.025, 1.5, 6), mat: ironMat, x: -7.8, y: 0.05, z: -5.6, rx: 1.2, ry: 0.4, rz: 0.8, cast: false });
+  batcher.add({ geo: new T.CylinderGeometry(0.028, 0.025, 1.4, 6), mat: ironMat, x: -8.1, y: 0.05, z: -5.9, rx: 1.4, ry: -0.5, rz: 0.5, cast: false });
+  batcher.add({ geo: new T.CylinderGeometry(0.028, 0.025, 1.45, 6), mat: ironMat, x: -7.95, y: 0.04, z: -5.75, rx: 1.5, ry: 0.1, rz: -0.6, cast: false });
+  batcher.add({ geo: new T.CylinderGeometry(0.11, 0.11, 0.06, 12), mat: brassMat, x: -7.92, y: 0.22, z: -5.72, rx: 0.8, cast: false });
+  batcher.add({ geo: new T.CylinderGeometry(0.05, 0.055, 0.28, 10), mat: brassMat, x: -7.92, y: 0.26, z: -5.62, rx: 1.25, cast: false });
 
-  addCylinder(0.82, 0.5, 0.62, 10, ironMat, 0, 1.4, -4.5);
-  addMesh(new T.TorusGeometry(0.78, 0.045, 8, 18), ironMat, 0, 1.72, -4.5, false, true).rotation.x = Math.PI / 2;
+  batcher.addBox(0.46, 0.04, 0.62, createMaterial({ color: 0xc2b69e, roughness: 0.9 }), -8.4, 0.55, 6.2, { rx: 0.65, cast: false });
+  batcher.addBox(0.24, 0.05, 0.08, ironMat, -8.4, 0.72, 6.02, { cast: false });
+
+  batcher.add({ geo: new T.CylinderGeometry(0.82, 0.5, 0.62, 12), mat: ironMat, x: 0, y: 1.4, z: -4.5, cast: false });
+  batcher.add({ geo: new T.TorusGeometry(0.78, 0.045, 8, 20), mat: ironMat, x: 0, y: 1.72, z: -4.5, rx: Math.PI / 2, cast: false });
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2;
-    addBox(0.1, 0.45, 0.08, ironMat, Math.cos(a) * 0.72, 1.56, -4.5 + Math.sin(a) * 0.72, false).rotation.y = -a;
+    batcher.addBox(0.1, 0.45, 0.08, ironMat, Math.cos(a) * 0.72, 1.56, -4.5 + Math.sin(a) * 0.72, { ry: -a, cast: false });
   }
   const emberCore = addMesh(
     new T.IcosahedronGeometry(0.36, 1),
@@ -269,9 +301,12 @@ export function buildHellstoneScene(ctx: SceneContext): SceneInitResult {
   }
   const _dummy = new T.Object3D();
 
+  batcher.flush();
+
   let lit = true;
   updaters.push((dt, t) => {
-    fireLight.intensity = lit ? 2.1 + Math.sin(t * 9) * 0.35 : 0.18;
+    fireLight.intensity = lit ? 2.15 + Math.sin(t * 9) * 0.35 : 0.18;
+    calderaMat.emissiveIntensity = 0.55 + Math.sin(t * 1.6) * 0.14;
     emberCore.visible = lit;
     emberCore.rotation.y += dt * 1.1;
     crackMats.forEach((cm, idx) => {

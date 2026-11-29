@@ -1,7 +1,14 @@
 import type { SceneContext } from './sceneContext';
 import type { SceneInitResult } from '../types/game';
-import { addInstancedMeshes, buildParkBench } from '../engine/propKit';
-import type { InstanceTransform } from '../engine/propKit';
+import {
+  addContactShadow,
+  addInstancedMeshes,
+  buildParkBench,
+  createBatcher,
+  mergePartsToGeometry,
+  type GeoPartSpec,
+  type InstanceTransform,
+} from '../engine/propKit';
 
 export function buildSubwayScene(ctx: SceneContext): SceneInitResult {
   const {
@@ -10,7 +17,7 @@ export function buildSubwayScene(ctx: SceneContext): SceneInitResult {
     tex,
     sfx,
     V,
-    mkMesh,
+    track,
     addBox,
     addSign,
     addDoubleSign,
@@ -27,22 +34,23 @@ export function buildSubwayScene(ctx: SceneContext): SceneInitResult {
     setSurfaceFn,
   } = ctx;
 
-  scene.background = new T.Color(0x101318);
-  scene.fog = new T.Fog(0x101318, 18, 46);
+  scene.background = new T.Color(0x0c1016);
+  scene.fog = new T.Fog(0x0c1016, 18, 48);
   scene.add(new T.HemisphereLight(0xd2e1eb, 0x3c424a, 0.98));
 
+  const batcher = createBatcher(ctx);
   const subStripMat = createMaterial({
     color: 0xf4f8fc,
     emissive: 0xdcebf5,
-    emissiveIntensity: 1.1,
+    emissiveIntensity: 1.15,
   });
   for (const pz of [-8, 0, 8]) {
-    const l = new T.PointLight(0xeef6fa, 1.0, 20);
+    const l = new T.PointLight(0xeef6fa, 1.05, 22);
     l.position.set(0, 4.0, pz);
     scene.add(l);
-    addBox(3.6, 0.08, 0.22, subStripMat, 0, 4.62, pz, false, false, false);
+    batcher.addBox(3.6, 0.08, 0.22, subStripMat, 0, 4.62, pz, { cast: false, recv: false });
   }
-  const exitGlow = new T.PointLight(0xffe7b8, 1.15, 10);
+  const exitGlow = new T.PointLight(0xffe7b8, 1.2, 11);
   exitGlow.position.set(0, 2.8, -12.5);
   scene.add(exitGlow);
 
@@ -53,9 +61,10 @@ export function buildSubwayScene(ctx: SceneContext): SceneInitResult {
     32,
     createMaterial({
       map: tex.tiles('#b8bcbf', '#adb2b5', '#8c9194', 6, 'sub_p'),
+      normalMap: tex.tileNormal(6, 'sub_p_n', 1.45),
       bumpMap: bump,
       bumpScale: 0.005,
-      roughness: 0.42,
+      roughness: 0.38,
     }),
     0,
     0,
@@ -64,24 +73,37 @@ export function buildSubwayScene(ctx: SceneContext): SceneInitResult {
     false,
     true,
   );
-  addBox(0.18, 0.04, 32, createMaterial({ color: 0xd9b334 }), -4.2, 0.21, 0, false);
-  addBox(0.18, 0.04, 32, createMaterial({ color: 0xd9b334 }), 4.2, 0.21, 0, false);
-  addBox(6, 0.4, 32, createMaterial({ color: 0x7c8185 }), -11, 0, 0, false);
-  addBox(6, 0.4, 32, createMaterial({ color: 0x7c8185 }), 11, 0, 0, false);
+  const tactileMat = createMaterial({
+    color: 0xd9b334,
+    normalMap: tex.corrugatedNormal('sub_tact_n', 2.2),
+    roughness: 0.62,
+  });
+  batcher.addBox(0.24, 0.04, 32, tactileMat, -4.16, 0.21, 0, { cast: false });
+  batcher.addBox(0.24, 0.04, 32, tactileMat, 4.16, 0.21, 0, { cast: false });
 
-  const railMat = createMaterial({ color: 0x626970, metalness: 0.72, roughness: 0.3 });
+  const ballastMat = createMaterial({
+    color: 0x52575c,
+    normalMap: tex.rockNormal('sub_ballast_n', 1.8),
+    roughness: 0.94,
+  });
+  addBox(8.5, 0.4, 36, ballastMat, -12.5, 0, 0, false);
+  addBox(8.5, 0.4, 36, ballastMat, 12.5, 0, 0, false);
+
+  const railMat = createMaterial({ color: 0x767f88, metalness: 0.8, roughness: 0.24 });
   const tieMat = createMaterial({ color: 0x3b3834, roughness: 0.9 });
   const tieItems: InstanceTransform[] = [];
-  for (let z = -15; z <= 15; z += 1.2) {
+  for (let z = -17; z <= 17; z += 1.15) {
     tieItems.push({ x: -11, y: 0.21, z });
     tieItems.push({ x: 11, y: 0.21, z });
+    tieItems.push({ x: -15.5, y: 0.21, z });
+    tieItems.push({ x: 15.5, y: 0.21, z });
   }
   addInstancedMeshes(ctx, new T.BoxGeometry(2.1, 0.08, 0.28), tieMat, tieItems, false, false);
-  for (const rx of [-11.75, -10.25, 10.25, 11.75]) {
-    addBox(0.08, 0.12, 32, railMat, rx, 0.26, 0, false, false, false);
+  for (const rx of [-16.25, -14.75, -11.75, -10.25, 10.25, 11.75, 14.75, 16.25]) {
+    batcher.addBox(0.08, 0.12, 36, railMat, rx, 0.26, 0, { cast: false, recv: false });
   }
 
-  addBox(38, 0.3, 34, createMaterial({ color: 0x2b3036 }), 0, 4.8, 0, false);
+  addBox(38, 0.3, 34, createMaterial({ color: 0x24292e }), 0, 4.8, 0, false);
   const baffleItems: InstanceTransform[] = [];
   for (let bz = -14; bz <= 14; bz += 1.4) {
     baffleItems.push({ x: 0, y: 4.55, z: bz });
@@ -89,33 +111,84 @@ export function buildSubwayScene(ctx: SceneContext): SceneInitResult {
   addInstancedMeshes(
     ctx,
     new T.BoxGeometry(8.6, 0.22, 0.08),
-    createMaterial({ color: 0x454c54, metalness: 0.4, roughness: 0.5 }),
+    createMaterial({ color: 0x454c54, metalness: 0.45, roughness: 0.48 }),
     baffleItems,
     false,
     false,
   );
 
-  const tunnelMat = createMaterial({ color: 0x090b0e });
-  addBox(42, 6, 14, tunnelMat, 0, 2.5, -24, false, false, false);
-  addBox(42, 6, 14, tunnelMat, 0, 2.5, 24, false, false, false);
-  for (const pz of [-10, -2, 6]) {
-    addBox(0.68, 4.8, 0.68, createMaterial({ color: 0xd8ddd8 }), -2.2, 2.4, pz, true);
-    addBox(0.76, 0.35, 0.76, createMaterial({ color: 0x525860 }), -2.2, 0.38, pz, false);
-    addBox(0.68, 4.8, 0.68, createMaterial({ color: 0xd8ddd8 }), 2.2, 2.4, pz, true);
-    addBox(0.76, 0.35, 0.76, createMaterial({ color: 0x525860 }), 2.2, 0.38, pz, false);
+  const tunnelArchMat = createMaterial({
+    color: 0x2c3238,
+    normalMap: tex.concreteNormal('sub_arc_n', 1.6),
+    roughness: 0.88,
+  });
+  const archItems: InstanceTransform[] = [];
+  for (let az = -20; az <= 20; az += 3.2) {
+    archItems.push({ x: -13.2, y: 0.2, z: az });
+    archItems.push({ x: 13.2, y: 0.2, z: az });
   }
+  addInstancedMeshes(ctx, new T.TorusGeometry(4.6, 0.28, 8, 18, Math.PI), tunnelArchMat, archItems, false, false);
+
+  const conduitMat = createMaterial({ color: 0x4c545c, metalness: 0.55, roughness: 0.4 });
+  batcher.addBox(0.14, 0.14, 38, conduitMat, -17.6, 2.2, 0, { cast: false, recv: false });
+  batcher.addBox(0.14, 0.14, 38, conduitMat, -17.6, 2.6, 0, { cast: false, recv: false });
+  batcher.addBox(0.14, 0.14, 38, conduitMat, 17.6, 2.2, 0, { cast: false, recv: false });
+  batcher.addBox(0.14, 0.14, 38, conduitMat, 17.6, 2.6, 0, { cast: false, recv: false });
+
+  const sigGreenMat = createMaterial({ color: 0x4be37b, emissive: 0x24b052, emissiveIntensity: 1.25 });
+  const sigRedMat = createMaterial({ color: 0xe64538, emissive: 0xb82418, emissiveIntensity: 1.25 });
+  for (const sx of [-7.5, 7.5]) {
+    for (const sz of [-16.2, 16.2]) {
+      batcher.addBox(0.24, 0.58, 0.24, conduitMat, sx, 2.8, sz, { cast: false, recv: false });
+      batcher.add({
+        geo: new T.SphereGeometry(0.065, 8, 6),
+        mat: sz < 0 ? sigGreenMat : sigRedMat,
+        x: sx,
+        y: 2.94,
+        z: sz + (sz < 0 ? 0.12 : -0.12),
+        cast: false,
+        recv: false,
+      });
+    }
+  }
+
+  const tunnelMat = createMaterial({ color: 0x07090c });
+  addBox(42, 6, 12, tunnelMat, 0, 2.5, -26, false, false, false);
+  addBox(42, 6, 12, tunnelMat, 0, 2.5, 26, false, false, false);
+
+  const colTileMat = createMaterial({
+    color: 0xd8ddd8,
+    normalMap: tex.tileNormal(4, 'sub_col_n', 1.2),
+    roughness: 0.42,
+  });
+  const colPlinthMat = createMaterial({ color: 0x454c54, metalness: 0.5, roughness: 0.45 });
+  for (const pz of [-10, -2, 6]) {
+    addBox(0.68, 4.8, 0.68, colTileMat, -2.2, 2.4, pz, true);
+    batcher.addBox(0.76, 0.36, 0.76, colPlinthMat, -2.2, 0.38, pz, { cast: false });
+    batcher.addBox(0.76, 0.22, 0.76, colPlinthMat, -2.2, 4.68, pz, { cast: false });
+    addBox(0.68, 4.8, 0.68, colTileMat, 2.2, 2.4, pz, true);
+    batcher.addBox(0.76, 0.36, 0.76, colPlinthMat, 2.2, 0.38, pz, { cast: false });
+    batcher.addBox(0.76, 0.22, 0.76, colPlinthMat, 2.2, 4.68, pz, { cast: false });
+    addContactShadow(ctx, -2.2, 0.2, pz, 1.05, 1.05, 0.34);
+    addContactShadow(ctx, 2.2, 0.2, pz, 1.05, 1.05, 0.34);
+  }
+
+  batcher.addBox(0.42, 0.82, 0.32, colPlinthMat, -1.75, 0.61, 6.0);
+  batcher.addBox(0.44, 0.06, 0.34, railMat, -1.75, 1.04, 6.0, { cast: false });
+  addContactShadow(ctx, -1.75, 0.2, 6.0, 0.65, 0.55, 0.3);
 
   buildParkBench(ctx, 0, 0.2, 3.0, Math.PI / 2, true);
   buildParkBench(ctx, 0, 0.2, 10.5, -Math.PI / 2, true);
 
   for (const gx of [-1.2, 0.0, 1.2]) {
-    addBox(0.18, 0.96, 1.35, createMaterial({ color: 0xc2c8ce, metalness: 0.68, roughness: 0.3 }), gx, 0.68, 12.2, true);
-    addBox(0.1, 0.04, 0.24, createMaterial({ color: 0x54c77a, emissive: 0x267540, emissiveIntensity: 0.7 }), gx, 1.18, 12.6, false);
+    addBox(0.18, 0.96, 1.35, createMaterial({ color: 0xc2c8ce, metalness: 0.72, roughness: 0.26 }), gx, 0.68, 12.2, true);
+    batcher.addBox(0.1, 0.04, 0.24, sigGreenMat, gx, 1.18, 12.6, { cast: false });
+    addContactShadow(ctx, gx, 0.2, 12.2, 0.4, 1.55, 0.32);
   }
 
   const hangerMat = createMaterial({ color: 0x7b848c, metalness: 0.65, roughness: 0.38 });
-  addBox(0.06, 0.72, 0.06, hangerMat, -0.95, 4.44, -2.0, false);
-  addBox(0.06, 0.72, 0.06, hangerMat, 0.95, 4.44, -2.0, false);
+  batcher.addBox(0.06, 0.72, 0.06, hangerMat, -0.95, 4.44, -2.0, { cast: false });
+  batcher.addBox(0.06, 0.72, 0.06, hangerMat, 0.95, 4.44, -2.0, { cast: false });
   addDoubleSign(
     2.7,
     0.96,
@@ -127,18 +200,18 @@ export function buildSubwayScene(ctx: SceneContext): SceneInitResult {
     0x162b42,
   );
   addBox(3.4, 3.4, 1.4, createMaterial({ color: 0xdfd8c8 }), 0, 1.7, -14.2, true);
-  addBox(
+  batcher.addBox(
     1.9,
     2.8,
     0.2,
-    createMaterial({ color: 0xebdcc2, emissive: 0x6b5839, emissiveIntensity: 0.48 }),
+    createMaterial({ color: 0xebdcc2, emissive: 0x6b5839, emissiveIntensity: 0.55 }),
     0,
     1.4,
     -13.45,
-    false,
+    { cast: false },
   );
-  addBox(0.16, 2.9, 0.26, hangerMat, -1.0, 1.45, -13.42, false);
-  addBox(0.16, 2.9, 0.26, hangerMat, 1.0, 1.45, -13.42, false);
+  batcher.addBox(0.16, 2.9, 0.26, hangerMat, -1.0, 1.45, -13.42, { cast: false });
+  batcher.addBox(0.16, 2.9, 0.26, hangerMat, 1.0, 1.45, -13.42, { cast: false });
   addSign(
     2.2,
     0.9,
@@ -148,39 +221,72 @@ export function buildSubwayScene(ctx: SceneContext): SceneInitResult {
     -13.35,
   );
 
+  addBox(0.6, 1.3, 0.6, createMaterial({ color: 0x3f4852 }), 0, 0.65, -6, true);
+  batcher.addBox(0.46, 0.1, 0.46, createMaterial({ color: 0x262a2e }), 0, 1.33, -6, { cast: false });
+  batcher.addBox(0.06, 0.34, 0.06, createMaterial({ color: 0xc94238 }), 0, 1.48, -6, { cast: false });
+  addContactShadow(ctx, 0, 0.2, -6, 0.95, 0.95, 0.36);
+
+  batcher.flush();
+
   function makeTrain(color: number, x: number, zStart: number) {
     const g = new T.Group();
-    const bodyMat = createMaterial({ color: 0xd8dce0, roughness: 0.32, metalness: 0.42 });
-    const stripeMat = createMaterial({ color, roughness: 0.4 });
-    const darkMat = createMaterial({ color: 0x22262b, metalness: 0.5, roughness: 0.5 });
+    const bodyMat = createMaterial({ color: 0xd8dce0, roughness: 0.28, metalness: 0.48 });
+    const stripeMat = track(new T.MeshPhysicalMaterial({ color, roughness: 0.26, clearcoat: 0.85 }));
+    const darkMat = createMaterial({ color: 0x1e2228, metalness: 0.58, roughness: 0.44 });
+    const steelMat = createMaterial({ color: 0x8e969e, metalness: 0.82, roughness: 0.24 });
     const winMat = createMaterial({
       color: 0x2a3c4a,
       emissive: 0x6e8fa3,
-      emissiveIntensity: 0.42,
+      emissiveIntensity: 0.46,
     });
-    const hlMat = createMaterial({ color: 0xfff5d6, emissive: 0xffdf99, emissiveIntensity: 1.5 });
-    const tlMat = createMaterial({ color: 0xd93a2b, emissive: 0xa81f14, emissiveIntensity: 1.1 });
+    const hlMat = createMaterial({ color: 0xfff5d6, emissive: 0xffdf99, emissiveIntensity: 1.55 });
+    const tlMat = createMaterial({ color: 0xd93a2b, emissive: 0xa81f14, emissiveIntensity: 1.15 });
 
-    const body = mkMesh(new T.BoxGeometry(2.6, 2.75, 16.0), bodyMat, 0, 1.55, 0);
-    const roof = mkMesh(new T.CylinderGeometry(1.18, 1.3, 15.8, 12, 1, false, 0, Math.PI), bodyMat, 0, 2.92, 0);
-    roof.rotation.z = Math.PI / 2;
-    roof.rotation.y = Math.PI / 2;
-    const stripe = mkMesh(new T.BoxGeometry(2.65, 0.42, 16.04), stripeMat, 0, 1.35, 0);
-    const win = mkMesh(new T.BoxGeometry(2.63, 0.78, 13.8), winMat, 0, 2.02, 0);
-    const chassis = mkMesh(new T.BoxGeometry(2.4, 0.38, 15.6), darkMat, 0, 0.25, 0);
-    g.add(body, roof, stripe, win, chassis);
+    const roofGeo = new T.CylinderGeometry(1.18, 1.3, 15.8, 14, 1, false, 0, Math.PI);
+    const bodyParts: GeoPartSpec[] = [
+      { geo: new T.BoxGeometry(2.6, 2.75, 16.0), y: 1.55 },
+      { geo: roofGeo, y: 2.92, ry: Math.PI / 2, rz: Math.PI / 2 },
+      { geo: new T.BoxGeometry(2.48, 2.45, 0.42), y: 1.5, z: -8.0 },
+      { geo: new T.BoxGeometry(2.48, 2.45, 0.42), y: 1.5, z: 8.0 },
+    ];
+    const chassisParts: GeoPartSpec[] = [
+      { geo: new T.BoxGeometry(2.4, 0.38, 15.6), y: 0.25 },
+      { geo: new T.BoxGeometry(1.4, 0.24, 2.2), y: 3.08, z: -4.2 },
+      { geo: new T.BoxGeometry(1.4, 0.24, 2.2), y: 3.08, z: 4.2 },
+      { geo: new T.BoxGeometry(1.1, 0.14, 0.9), y: 3.22, z: 0 },
+    ];
+    const wheelParts: GeoPartSpec[] = [];
+    for (const wz of [-6.0, -4.6, 4.6, 6.0]) {
+      chassisParts.push({ geo: new T.BoxGeometry(2.05, 0.22, 0.9), y: 0.18, z: wz });
+      for (const wx of [-0.95, 0.95]) {
+        wheelParts.push({ geo: new T.CylinderGeometry(0.24, 0.24, 0.14, 12), x: wx, y: 0.18, z: wz, rz: Math.PI / 2 });
+      }
+    }
+    const winParts: GeoPartSpec[] = [
+      { geo: new T.BoxGeometry(2.63, 0.78, 13.8), y: 2.02 },
+      { geo: new T.BoxGeometry(1.85, 0.95, 0.08), y: 2.0, z: -8.22 },
+      { geo: new T.BoxGeometry(1.85, 0.95, 0.08), y: 2.0, z: 8.22 },
+    ];
+    const hlParts: GeoPartSpec[] = [
+      { geo: new T.BoxGeometry(0.32, 0.16, 0.08), x: -0.75, y: 1.15, z: 8.22 },
+      { geo: new T.BoxGeometry(0.32, 0.16, 0.08), x: 0.75, y: 1.15, z: 8.22 },
+      { geo: new T.BoxGeometry(0.95, 0.16, 0.06), x: 0, y: 2.62, z: 8.22 },
+    ];
+    const tlParts: GeoPartSpec[] = [
+      { geo: new T.BoxGeometry(0.32, 0.16, 0.08), x: -0.75, y: 1.15, z: -8.22 },
+      { geo: new T.BoxGeometry(0.32, 0.16, 0.08), x: 0.75, y: 1.15, z: -8.22 },
+    ];
 
-    for (const endZ of [-8.0, 8.0]) {
-      const cap = mkMesh(new T.BoxGeometry(2.48, 2.45, 0.42), bodyMat, 0, 1.5, endZ);
-      const shield = mkMesh(new T.BoxGeometry(1.85, 0.95, 0.08), winMat, 0, 2.0, endZ + Math.sign(endZ) * 0.22);
-      const lMat = endZ > 0 ? hlMat : tlMat;
-      const l1 = mkMesh(new T.BoxGeometry(0.32, 0.16, 0.08), lMat, -0.75, 1.15, endZ + Math.sign(endZ) * 0.22);
-      const l2 = mkMesh(new T.BoxGeometry(0.32, 0.16, 0.08), lMat, 0.75, 1.15, endZ + Math.sign(endZ) * 0.22);
-      g.add(cap, shield, l1, l2);
-    }
-    for (const hz of [-4.2, 4.2]) {
-      g.add(mkMesh(new T.BoxGeometry(1.4, 0.24, 2.2), darkMat, 0, 3.05, hz));
-    }
+    g.add(
+      new T.Mesh(track(mergePartsToGeometry(bodyParts)), bodyMat),
+      new T.Mesh(track(new T.BoxGeometry(2.65, 0.42, 16.04)), stripeMat),
+      new T.Mesh(track(mergePartsToGeometry(chassisParts)), darkMat),
+      new T.Mesh(track(mergePartsToGeometry(wheelParts)), steelMat),
+      new T.Mesh(track(mergePartsToGeometry(winParts)), winMat),
+      new T.Mesh(track(mergePartsToGeometry(hlParts)), hlMat),
+      new T.Mesh(track(mergePartsToGeometry(tlParts)), tlMat),
+    );
+    (g.children[1] as typeof T.Mesh.prototype).position.y = 1.35;
     g.position.set(x, -0.35, zStart);
     scene.add(g);
     return g;
@@ -208,9 +314,6 @@ export function buildSubwayScene(ctx: SceneContext): SceneInitResult {
     });
   });
 
-  addBox(0.6, 1.3, 0.6, createMaterial({ color: 0x3f4852 }), 0, 0.65, -6, true);
-  addBox(0.46, 0.1, 0.46, createMaterial({ color: 0x262a2e }), 0, 1.33, -6, false);
-  addBox(0.06, 0.34, 0.06, createMaterial({ color: 0xc94238 }), 0, 1.48, -6, false);
   addInteract('sub_panel', V(0, 1.1, -6), '扳动站台调度杆', '加快或放慢四条轨道发车间隔', () => {
     dispatchBoost = !dispatchBoost;
     sfx.play('train');

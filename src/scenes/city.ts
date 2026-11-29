@@ -3,10 +3,12 @@ import type { SceneContext } from './sceneContext';
 import type { SceneId, SceneInitResult } from '../types/game';
 import {
   addInstancedMeshes,
+  addLayeredSkyAndClouds,
   buildCamphorGrove,
   buildParkBench,
   buildPottedPlant,
   buildSedanCar,
+  createBatcher,
   mergePartsToGeometry,
   type GeoPartSpec,
   type InstanceTransform,
@@ -20,33 +22,35 @@ export interface CityLandmarkAnchor {
 }
 
 export const CITY_BOUNDS = {
-  minX: -340,
-  maxX: 340,
-  minZ: -340,
-  maxZ: 340,
+  minX: -720,
+  maxX: 720,
+  minZ: -720,
+  maxZ: 720,
 };
 
-export const CITY_AVENUES = [-288, -192, -96, 0, 96, 192, 288] as const;
-export const CITY_CANAL_Z = 144;
+export const CITY_AVENUES = [
+  -640, -512, -384, -256, -128, 0, 128, 256, 384, 512, 640,
+] as const;
+export const CITY_CANAL_Z = 192;
 
 export const CITY_LANDMARKS: CityLandmarkAnchor[] = [
-  { id: 'backyard', x: 0, z: -256, yaw: 0 },
-  { id: 'platform', x: -48, z: -48, yaw: 0 },
-  { id: 'office', x: -48, z: -144, yaw: 0 },
-  { id: 'mall', x: 48, z: -48, yaw: 0 },
-  { id: 'hospital', x: 48, z: -144, yaw: 0 },
-  { id: 'airport', x: 240, z: -240, yaw: 0 },
-  { id: 'waterpark', x: 240, z: -48, yaw: Math.PI / 2 },
-  { id: 'infirmary', x: -144, z: -144, yaw: 0 },
-  { id: 'school_bbq', x: -144, z: -48, yaw: 0 },
-  { id: 'convenience', x: -48, z: 48, yaw: Math.PI },
-  { id: 'subway', x: 48, z: 48, yaw: Math.PI },
-  { id: 'studio', x: 144, z: 48, yaw: Math.PI },
-  { id: 'zigzag', x: -48, z: 240, yaw: Math.PI },
-  { id: 'park_lot', x: -144, z: 48, yaw: -Math.PI / 2 },
-  { id: 'garage', x: -240, z: 240, yaw: Math.PI },
-  { id: 'cave', x: 240, z: 48, yaw: Math.PI / 2 },
-  { id: 'hellstone', x: 240, z: 240, yaw: Math.PI },
+  { id: 'backyard', x: 0, z: -448, yaw: 0 },
+  { id: 'platform', x: -64, z: -192, yaw: 0 },
+  { id: 'office', x: -64, z: -64, yaw: 0 },
+  { id: 'mall', x: 64, z: -64, yaw: 0 },
+  { id: 'hospital', x: 192, z: -192, yaw: 0 },
+  { id: 'airport', x: 320, z: -192, yaw: 0 },
+  { id: 'waterpark', x: 448, z: -64, yaw: Math.PI / 2 },
+  { id: 'infirmary', x: -192, z: -192, yaw: 0 },
+  { id: 'school_bbq', x: -192, z: -64, yaw: 0 },
+  { id: 'convenience', x: -64, z: 64, yaw: Math.PI },
+  { id: 'subway', x: 64, z: 64, yaw: Math.PI },
+  { id: 'studio', x: 192, z: 64, yaw: Math.PI },
+  { id: 'zigzag', x: -64, z: 448, yaw: Math.PI },
+  { id: 'park_lot', x: -192, z: 64, yaw: -Math.PI / 2 },
+  { id: 'garage', x: -320, z: 64, yaw: Math.PI },
+  { id: 'cave', x: 448, z: 320, yaw: Math.PI / 2 },
+  { id: 'hellstone', x: 576, z: 448, yaw: Math.PI },
 ];
 
 export function cityGroundHeightAt(x: number, z: number): number {
@@ -79,6 +83,8 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
     createMaterial,
     addInteract,
     addTimedRedirect,
+    registerKnockableLamp,
+    setAudioZone,
     colliders,
     roadCenters,
     updaters,
@@ -89,20 +95,35 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
     setSurfaceFn,
   } = ctx;
 
+  setAudioZone('city');
   scene.background = new T.Color(0xc2d8ea);
-  scene.fog = new T.Fog(0xc2d8ea, 145, 420);
-  scene.add(new T.HemisphereLight(0xf4f9ff, 0x55665e, 0.98));
-  const sun = new T.DirectionalLight(0xfff2db, 1.42);
-  sun.position.set(55, 76, 42);
+  scene.fog = new T.Fog(0xc2d8ea, 195, 580);
+  addLayeredSkyAndClouds(ctx, {
+    radius: 650,
+    topHex: 0x5c96cc,
+    midHex: 0xbdd8ec,
+    botHex: 0xe6ded0,
+    cloudHex: 0xf7f9fc,
+    cloudAltHex: 0xdae5f0,
+    cloudCount: 22,
+    cloudAltitude: 145,
+    cloudSpeed: 2.8,
+    ridgeHex: 0x90a8bc,
+    ridgeOpacity: 0.34,
+  });
+  scene.add(new T.HemisphereLight(0xf4f9ff, 0x55665e, 1.02));
+  const sun = new T.DirectionalLight(0xfff2db, 1.48);
+  sun.position.set(110, 140, 84);
   sun.castShadow = true;
   scene.add(sun);
 
+  const batcher = createBatcher(ctx);
   const grassTex = tex.grass('#587d44', '#426332');
-  grassTex.repeat.set(96, 96);
+  grassTex.repeat.set(160, 160);
   addBox(
-    920,
+    1900,
     0.4,
-    920,
+    1900,
     createMaterial({ map: grassTex, roughness: 0.94 }),
     0,
     -0.25,
@@ -112,12 +133,12 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
     true,
   );
 
-  const pavTex = tex.pavement('#c2c4be', '#b0b3ad', 'city_pav');
-  pavTex.repeat.set(170, 170);
+  const pavTex = tex.pavement('#c2c4be', '#b0b3ad', 'city_pav_v3');
+  pavTex.repeat.set(320, 320);
   addBox(
-    684,
+    1444,
     0.16,
-    684,
+    1444,
     createMaterial({
       map: pavTex,
       normalMap: tex.concreteNormal('city_pn', 1.4),
@@ -131,13 +152,13 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
     true,
   );
 
-  const roadNS = tex.asphaltRoad('city_ns_v2', true);
-  roadNS.repeat.set(1, 44);
-  const roadEW = tex.asphaltRoad('city_ew_v2', true);
-  roadEW.repeat.set(1, 44);
-  const plainAsp = tex.concrete('#35393f', 0.16, 'city_inter_v2');
+  const roadNS = tex.asphaltRoad('city_ns_v3', true);
+  roadNS.repeat.set(1, 96);
+  const roadEW = tex.asphaltRoad('city_ew_v3', true);
+  roadEW.repeat.set(1, 96);
+  const plainAsp = tex.concrete('#35393f', 0.16, 'city_inter_v3');
   plainAsp.repeat.set(4, 4);
-  const cwTex = tex.crosswalk('city_cw_v2');
+  const cwTex = tex.crosswalk('city_cw_v3');
   const aspNorm = tex.asphaltNormal('city_an', 1.6);
 
   const roadNSMat = createMaterial({ map: roadNS, normalMap: aspNorm, roughness: 0.8 });
@@ -147,11 +168,10 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
 
   for (const rx of CITY_AVENUES) {
     const w = rx === 0 ? 16.0 : 13.6;
-    const len = rx === 0 ? 540 : 644;
-    const zOff = rx === 0 ? 52 : 0;
-    addBox(w, 0.04, len, roadNSMat, rx, 0.01, zOff, false, false, true);
-    for (let z = -264; z <= 312; z += 48) {
-      if ((rx === 0 && Math.abs(z) < 22) || Math.abs(z - CITY_CANAL_Z) < 18) {
+    const len = rx === 0 ? 1360 : 1400;
+    addBox(w, 0.04, len, roadNSMat, rx, 0.01, 0, false, false, true);
+    for (let z = -608; z <= 608; z += 64) {
+      if ((rx === 0 && Math.abs(z) < 26) || Math.abs(z - CITY_CANAL_Z) < 20) {
         continue;
       }
       roadCenters.push({ x: rx, z, yaw: 0 });
@@ -159,10 +179,10 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
   }
   for (const rz of CITY_AVENUES) {
     const d = rz === 0 ? 16.0 : 13.6;
-    const strip = addBox(d, 0.045, 644, roadEWMat, 0, 0.014, rz, false, false, true);
+    const strip = addBox(d, 0.045, 1400, roadEWMat, 0, 0.014, rz, false, false, true);
     strip.rotation.y = Math.PI / 2;
-    for (let x = -264; x <= 264; x += 48) {
-      if (Math.abs(x) < 22 && Math.abs(rz) < 22) {
+    for (let x = -608; x <= 608; x += 64) {
+      if (Math.abs(x) < 26 && Math.abs(rz) < 26) {
         continue;
       }
       roadCenters.push({ x, z: rz, yaw: Math.PI / 2 });
@@ -173,7 +193,7 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
   for (const rx of CITY_AVENUES) {
     for (const rz of CITY_AVENUES) {
       const sz = rx === 0 || rz === 0 ? 16.4 : 14.0;
-      addBox(sz, 0.05, sz, interMat, rx, 0.018, rz, false, false, true);
+      batcher.addBox(sz, 0.05, sz, interMat, rx, 0.018, rz, { cast: false });
       if (rx !== 0 || rz !== 0) {
         cwTransforms.push({ x: rx, y: 0.028, z: rz - sz * 0.63, sx: sz * 0.86, sz: 3.1 });
         cwTransforms.push({ x: rx, y: 0.028, z: rz + sz * 0.63, sx: sz * 0.86, sz: 3.1 });
@@ -193,6 +213,7 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
   const creamPlasterMat = createMaterial({ color: 0xe6dfd0, roughness: 0.78 });
   const timberMat = createMaterial({
     map: tex.wood('#6b482e', '#452c1a', 'city_timb'),
+    normalMap: tex.woodNormal('city_timbn', 1.6),
     roughness: 0.72,
   });
   const roofSlateMat = createMaterial({ color: 0x36404a, roughness: 0.66 });
@@ -200,33 +221,30 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
   const canopyWineMat = createMaterial({ color: 0x99362e, roughness: 0.65 });
   const canopyForestMat = createMaterial({ color: 0x265941, roughness: 0.65 });
   const brassGoldMat = createMaterial({ color: 0xd4ad5a, metalness: 0.78, roughness: 0.24 });
-  const glassBlue = createMaterial({
-    color: 0x7cb8d4,
-    transparent: true,
-    opacity: 0.45,
-    roughness: 0.08,
-    metalness: 0.32,
-  });
+  const glassBlue = track(
+    new T.MeshPhysicalMaterial({
+      color: 0x7cb8d4,
+      transparent: true,
+      opacity: 0.44,
+      roughness: 0.06,
+      clearcoat: 1.0,
+      ior: 1.5,
+    }),
+  );
   const warmShopGlass = createMaterial({
     color: 0xffdf99,
     emissive: 0xe8a846,
     emissiveIntensity: 0.72,
     roughness: 0.18,
   });
-  const coolShopGlass = createMaterial({
-    color: 0xaad4eb,
-    emissive: 0x3a6f8c,
-    emissiveIntensity: 0.44,
-    roughness: 0.18,
-  });
 
   const waterTex = tex.waterSurface();
-  waterTex.repeat.set(34, 2);
+  waterTex.repeat.set(72, 2);
   addBox(
-    680,
+    1440,
     0.18,
     18,
-    createMaterial({ map: waterTex, roughness: 0.14, metalness: 0.25 }),
+    createMaterial({ map: waterTex, roughness: 0.12, metalness: 0.28 }),
     0,
     -0.06,
     CITY_CANAL_Z,
@@ -234,11 +252,34 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
     false,
     true,
   );
-  addBox(680, 0.56, 0.9, concMat, 0, 0.28, CITY_CANAL_Z - 9.4, false, true, true);
-  addBox(680, 0.56, 0.9, concMat, 0, 0.28, CITY_CANAL_Z + 9.4, false, true, true);
+  batcher.addBox(1440, 0.56, 0.9, concMat, 0, 0.28, CITY_CANAL_Z - 9.4, { cast: false });
+  batcher.addBox(1440, 0.56, 0.9, concMat, 0, 0.28, CITY_CANAL_Z + 9.4, { cast: false });
+
+  const barges: { grp: THREE.Group; baseX: number; phase: number }[] = [];
+  const bargeHullMat = createMaterial({ color: 0x38434d, metalness: 0.45, roughness: 0.55 });
+  const bargeCargoMat = createMaterial({ color: 0xc96b3b, roughness: 0.65 });
+  for (const [bx, ph] of [
+    [-448, 0.4],
+    [-192, 1.2],
+    [64, 2.3],
+    [320, 3.1],
+    [576, 4.4],
+  ] as [number, number][]) {
+    const bg = new T.Group();
+    const hull = new T.Mesh(track(new T.BoxGeometry(11.5, 1.1, 3.8)), bargeHullMat);
+    hull.position.y = 0.25;
+    const cabin = new T.Mesh(track(new T.BoxGeometry(2.4, 1.4, 2.8)), creamPlasterMat);
+    cabin.position.set(-4.0, 1.2, 0);
+    const cargo = new T.Mesh(track(new T.BoxGeometry(6.2, 1.0, 2.9)), bargeCargoMat);
+    cargo.position.set(1.2, 1.05, 0);
+    bg.add(hull, cabin, cargo);
+    bg.position.set(bx, 0, CITY_CANAL_Z);
+    scene.add(bg);
+    barges.push({ grp: bg, baseX: bx, phase: ph });
+  }
 
   for (let i = 0; i < CITY_AVENUES.length; i++) {
-    const x0 = i === 0 ? -340 : CITY_AVENUES[i - 1] + (CITY_AVENUES[i - 1] === 0 ? 8.2 : 7.0);
+    const x0 = i === 0 ? -720 : CITY_AVENUES[i - 1] + (CITY_AVENUES[i - 1] === 0 ? 8.2 : 7.0);
     const x1 = CITY_AVENUES[i] - (CITY_AVENUES[i] === 0 ? 8.2 : 7.0);
     if (x1 > x0 + 1) {
       colliders.push({
@@ -253,10 +294,10 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
     }
   }
   const lastAvRight = CITY_AVENUES[CITY_AVENUES.length - 1] + 7.0;
-  if (340 > lastAvRight) {
+  if (720 > lastAvRight) {
     colliders.push({
       minX: lastAvRight,
-      maxX: 340,
+      maxX: 720,
       minZ: CITY_CANAL_Z - 9.6,
       maxZ: CITY_CANAL_Z + 9.6,
       minY: 0,
@@ -312,6 +353,18 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
         y: 4.5,
         z: CITY_CANAL_Z,
       });
+      bridgeSteelParts.push({
+        geo: new T.CylinderGeometry(0.55, 0.65, 2.4, 10),
+        x: ax + side,
+        y: 0.4,
+        z: CITY_CANAL_Z - 6.0,
+      });
+      bridgeSteelParts.push({
+        geo: new T.CylinderGeometry(0.55, 0.65, 2.4, 10),
+        x: ax + side,
+        y: 0.4,
+        z: CITY_CANAL_Z + 6.0,
+      });
     }
     for (const side of [-bw * 0.5 - 0.2, bw * 0.5 + 0.2]) {
       colliders.push({
@@ -335,7 +388,7 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
   addCylinder(19.5, 19.5, 0.055, 48, interMat, 0, 0.02, 0, false, true);
   addCylinder(7.6, 8.0, 0.26, 36, concMat, 0, 0.13, 0, true, true);
   addCylinder(6.8, 6.8, 0.29, 36, createMaterial({ map: grassTex, roughness: 0.92 }), 0, 0.15, 0, false, true);
-  addCylinder(2.6, 2.9, 0.6, 24, concMat, 0, 0.4, 0, true);
+  addCylinder(2.55, 2.85, 0.6, 24, concMat, 0, 0.4, 0, true);
   addCylinder(0.95, 1.32, 7.4, 18, creamPlasterMat, 0, 4.0, 0, true);
   const spireRing = addMesh(
     new T.TorusGeometry(1.55, 0.095, 10, 32),
@@ -346,18 +399,18 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
   );
   const clockCrown = addMesh(
     new T.OctahedronGeometry(0.92, 0),
-    createMaterial({ color: 0xffe4a8, emissive: 0xe6b55a, emissiveIntensity: 0.7, metalness: 0.45 }),
+    createMaterial({ color: 0xffe4a8, emissive: 0xe6b55a, emissiveIntensity: 0.72, metalness: 0.45 }),
     0,
     8.55,
     0,
   );
-  addBox(0.1, 2.1, 0.1, darkMetal, -2.0, 1.05, 4.2, false);
-  addBox(0.1, 2.1, 0.1, darkMetal, 2.0, 1.05, 4.2, false);
+  batcher.addBox(0.12, 2.55, 0.12, darkMetal, -2.0, 1.275, 4.2, { cast: false });
+  batcher.addBox(0.12, 2.55, 0.12, darkMetal, 2.0, 1.275, 4.2, { cast: false });
   addDoubleSign(
     4.6,
     1.28,
     tex.sign(
-      '城市微缩枢纽 · 中央大道',
+      '中央城市广场 · 主干道',
       '#1a222b',
       '#f5dfb0',
       'G 召唤厢式卡车 · Shift 氮气加速 · E 进地标',
@@ -365,15 +418,17 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
       4.6 / 1.28,
     ),
     0,
-    2.25,
+    2.65,
     4.2,
     0,
     0x3b424a,
   );
-  colliders.push({ minX: -7.2, maxX: 7.2, minZ: -7.2, maxZ: 7.2, minY: 0, maxY: 9.2, active: true });
+  colliders.push({ minX: -2.6, maxX: 2.6, minZ: -2.6, maxZ: 2.6, minY: 0, maxY: 9.2, active: true });
+  colliders.push({ minX: -2.14, maxX: -1.86, minZ: 4.06, maxZ: 4.34, minY: 0, maxY: 2.7, active: true });
+  colliders.push({ minX: 1.86, maxX: 2.14, minZ: 4.06, maxZ: 4.34, minY: 0, maxY: 2.7, active: true });
 
+  const blockCoords = [-576, -448, -320, -192, -64, 64, 192, 320, 448, 576];
   const curbCenters: InstanceTransform[] = [];
-  const blockCoords = [-240, -144, -48, 48, 144, 240];
   for (const bx of blockCoords) {
     for (const bz of blockCoords) {
       if (Math.abs(bz - CITY_CANAL_Z) < 28) {
@@ -384,62 +439,30 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
   }
   addInstancedMeshes(
     ctx,
-    new T.BoxGeometry(78, 0.12, 78),
+    new T.BoxGeometry(106, 0.12, 106),
     createMaterial({ color: 0x999fa4, roughness: 0.84 }),
     curbCenters,
     false,
     true,
   );
 
-  const lampPostTransforms: { x: number; y: number; z: number; ry: number }[] = [];
-  for (const ax of [-192, -96, 0, 96, 192]) {
+  for (const ax of [-384, -256, -128, 0, 128, 256, 384]) {
     const offset = ax === 0 ? 8.6 : 7.4;
-    for (let z = -264; z <= 264; z += 48) {
-      if (Math.abs(z - CITY_CANAL_Z) < 24 || (ax === 0 && Math.abs(z) < 24)) {
+    for (let z = -576; z <= 576; z += 64) {
+      if (Math.abs(z - CITY_CANAL_Z) < 28 || (ax === 0 && Math.abs(z) < 28)) {
         continue;
       }
-      lampPostTransforms.push({ x: ax - offset, y: 0, z, ry: 0 });
-      lampPostTransforms.push({ x: ax + offset, y: 0, z, ry: Math.PI });
+      if (CITY_AVENUES.some((av) => Math.abs(z - av) < 22)) {
+        continue;
+      }
+      registerKnockableLamp(ax - offset, 0, z, 0);
+      registerKnockableLamp(ax + offset, 0, z, Math.PI);
     }
   }
-  const bulbMat = createMaterial({
-    color: 0xfff6d8,
-    emissive: 0xffca72,
-    emissiveIntensity: 1.25,
-  });
-  const lampPoleGeo = track(
-    mergePartsToGeometry([
-      { geo: new T.CylinderGeometry(0.11, 0.16, 0.42, 8), y: 0.21 },
-      { geo: new T.CylinderGeometry(0.065, 0.095, 4.6, 8), y: 2.5 },
-      { geo: new T.BoxGeometry(1.1, 0.07, 0.08), x: 0.48, y: 4.76 },
-      { geo: new T.BoxGeometry(0.42, 0.08, 0.22), x: 0.96, y: 4.74 },
-    ]),
-  );
-  addInstancedMeshes(
-    ctx,
-    lampPoleGeo,
-    darkMetal,
-    lampPostTransforms.map((p) => ({ x: p.x, y: p.y, z: p.z, ry: p.ry })),
-    false,
-    false,
-  );
-  addInstancedMeshes(
-    ctx,
-    new T.BoxGeometry(0.34, 0.05, 0.16),
-    bulbMat,
-    lampPostTransforms.map((p) => ({
-      x: p.x + Math.cos(p.ry) * 0.96,
-      y: 4.68,
-      z: p.z,
-      ry: p.ry,
-    })),
-    false,
-    false,
-  );
 
   const signalCorners: { x: number; z: number }[] = [];
-  for (const sx of [-192, -96, 0, 96, 192]) {
-    for (const sz of [-192, -96, 0, 96, 192]) {
+  for (const sx of [-384, -256, -128, 0, 128, 256, 384]) {
+    for (const sz of [-384, -256, -128, 0, 128, 256, 384]) {
       if (sx === 0 && sz === 0) {
         continue;
       }
@@ -482,23 +505,40 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
   );
 
   const treeSpots: [number, number, number, number][] = [];
-  for (const bx of [-240, -144, -48, 48, 144, 240]) {
-    for (const bz of [-240, -144, -48, 48, 240]) {
-      treeSpots.push([bx - 33, 0.12, bz - 33, 0.95]);
-      treeSpots.push([bx + 33, 0.12, bz + 33, 0.92]);
+  for (const bx of blockCoords) {
+    for (const bz of blockCoords) {
+      if (Math.abs(bz - CITY_CANAL_Z) < 30) {
+        continue;
+      }
+      if ((Math.abs(bx) + Math.abs(bz)) % 256 === 0) {
+        treeSpots.push([bx - 42, 0.12, bz - 42, 1.02]);
+        treeSpots.push([bx + 42, 0.12, bz + 42, 0.96]);
+      }
     }
   }
-  for (let x = -264; x <= 264; x += 48) {
-    if (CITY_AVENUES.some((av) => Math.abs(x - av) < 13)) {
+  for (const d of [-104, -76, -48, 48, 76, 104]) {
+    treeSpots.push([-10.4, 0.12, d, 1.05]);
+    treeSpots.push([10.4, 0.12, d, 1.05]);
+    treeSpots.push([d, 0.12, -10.4, 1.05]);
+    treeSpots.push([d, 0.12, 10.4, 1.05]);
+  }
+  for (let x = -608; x <= 608; x += 64) {
+    if (CITY_AVENUES.some((av) => Math.abs(x - av) < 16)) {
       continue;
     }
-    treeSpots.push([x, 0.12, CITY_CANAL_Z - 14, 0.96]);
-    treeSpots.push([x, 0.12, CITY_CANAL_Z + 14, 0.96]);
+    treeSpots.push([x, 0.12, CITY_CANAL_Z - 14, 0.98]);
+    treeSpots.push([x, 0.12, CITY_CANAL_Z + 14, 0.98]);
+  }
+  for (let edge = -700; edge <= 700; edge += 70) {
+    treeSpots.push([-734, 0.0, edge, 1.25]);
+    treeSpots.push([734, 0.0, edge, 1.25]);
+    treeSpots.push([edge, 0.0, -734, 1.25]);
+    treeSpots.push([edge, 0.0, 734, 1.25]);
   }
   buildCamphorGrove(
     ctx,
-    treeSpots.map(([x, y, z, scale]) => ({ x, y, z, scale, solid: true })),
-    true,
+    treeSpots.map(([x, y, z, scale]) => ({ x, y, z, scale, solid: Math.abs(x) < 720 && Math.abs(z) < 720 })),
+    false,
   );
 
   const winMatA = createMaterial({
@@ -514,7 +554,7 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
   const winMatB = createMaterial({
     map: (() => {
       const t = tex.facadeWindows('#465666', '#ffebc2', 'city_wb');
-      t.repeat.set(3, 6);
+      t.repeat.set(2, 4);
       return t;
     })(),
     normalMap: tex.concreteNormal('win_bn', 1.2),
@@ -539,117 +579,185 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
     normalMap: tex.brickNormal('br_n2', 2.0),
     roughness: 0.82,
   });
+  const warehouseCorrugatedMat = createMaterial({
+    map: (() => {
+      const t = tex.corrugated('#cfd6dc', 'city_wh_c');
+      t.repeat.set(4, 2);
+      return t;
+    })(),
+    normalMap: tex.corrugatedNormal('city_wh_n', 1.8),
+    roughness: 0.48,
+    metalness: 0.38,
+  });
 
   const towerBodyGeo = track(
     mergePartsToGeometry([
-      { geo: new T.BoxGeometry(13.5, 4.4, 13.5), y: 2.2 },
-      { geo: new T.BoxGeometry(12.2, 18.0, 12.2), y: 13.4 },
-      { geo: new T.BoxGeometry(9.2, 6.8, 9.2), y: 25.8 },
+      { geo: new T.BoxGeometry(15.5, 4.8, 15.5), y: 2.4 },
+      { geo: new T.BoxGeometry(13.6, 20.0, 13.6), y: 14.8 },
+      { geo: new T.BoxGeometry(10.0, 7.6, 10.0), y: 28.6 },
     ]),
   );
   const towerTrimGeo = track(
     mergePartsToGeometry([
-      { geo: new T.BoxGeometry(14.0, 0.38, 14.0), y: 4.45 },
-      { geo: new T.BoxGeometry(12.7, 0.32, 12.7), y: 22.4 },
-      { geo: new T.BoxGeometry(9.7, 0.32, 9.7), y: 29.25 },
-      { geo: new T.CylinderGeometry(0.1, 0.22, 6.2, 8), y: 32.3 },
-      { geo: new T.BoxGeometry(2.2, 1.1, 1.8), x: 2.2, y: 29.9, z: -2.0 },
+      { geo: new T.BoxGeometry(16.0, 0.42, 16.0), y: 4.9 },
+      { geo: new T.BoxGeometry(14.2, 0.36, 14.2), y: 24.8 },
+      { geo: new T.BoxGeometry(10.6, 0.36, 10.6), y: 32.5 },
+      { geo: new T.CylinderGeometry(0.12, 0.25, 6.8, 8), y: 35.9 },
+      { geo: new T.BoxGeometry(2.4, 1.2, 2.0), x: 2.4, y: 33.2, z: -2.2 },
     ]),
   );
 
   const aptBodyGeo = track(
     mergePartsToGeometry([
-      { geo: new T.BoxGeometry(13.0, 13.5, 10.6), y: 6.75 },
-      { geo: new T.BoxGeometry(13.6, 0.42, 11.2), y: 13.7 },
+      { geo: new T.BoxGeometry(14.8, 14.4, 11.4), y: 7.2 },
+      { geo: new T.BoxGeometry(15.4, 0.44, 12.0), y: 14.6 },
     ]),
   );
   const aptBalconyParts: GeoPartSpec[] = [
-    { geo: new T.CylinderGeometry(1.1, 1.1, 1.8, 12), x: -3.2, y: 14.6, z: -2.0 },
+    { geo: new T.CylinderGeometry(1.15, 1.15, 1.9, 12), x: -3.4, y: 15.6, z: -2.0 },
   ];
   for (let f = 0; f < 3; f++) {
-    const fy = 4.2 + f * 3.2;
-    for (const bx of [-3.4, 3.4]) {
-      aptBalconyParts.push({ geo: new T.BoxGeometry(3.6, 0.16, 1.2), x: bx, y: fy, z: 5.7 });
-      aptBalconyParts.push({ geo: new T.BoxGeometry(3.6, 0.85, 0.1), x: bx, y: fy + 0.48, z: 6.25 });
+    const fy = 4.4 + f * 3.4;
+    for (const bx of [-3.8, 3.8]) {
+      aptBalconyParts.push({ geo: new T.BoxGeometry(3.8, 0.16, 1.25), x: bx, y: fy, z: 6.1 });
+      aptBalconyParts.push({ geo: new T.BoxGeometry(3.8, 0.88, 0.1), x: bx, y: fy + 0.5, z: 6.68 });
     }
   }
   const aptTrimGeo = track(mergePartsToGeometry(aptBalconyParts));
 
   const cafeBodyGeo = track(
     mergePartsToGeometry([
-      { geo: new T.BoxGeometry(11.4, 4.2, 9.6), y: 2.1 },
-      { geo: new T.BoxGeometry(10.8, 4.8, 9.0), y: 6.6 },
+      { geo: new T.BoxGeometry(12.2, 4.4, 10.2), y: 2.2 },
+      { geo: new T.BoxGeometry(11.4, 5.0, 9.6), y: 6.9 },
     ]),
   );
   const cafeRoofGeo = track(
     mergePartsToGeometry([
-      { geo: new T.BoxGeometry(11.8, 0.38, 10.0), y: 9.15 },
-      { geo: new T.BoxGeometry(9.8, 0.22, 2.2), y: 3.55, z: 5.65, rx: 0.28 },
+      { geo: new T.BoxGeometry(12.6, 0.42, 10.6), y: 9.6 },
+      { geo: new T.BoxGeometry(10.2, 0.24, 2.3), y: 3.75, z: 5.95, rx: 0.28 },
     ]),
   );
   const cafeGlassGeo = track(
     mergePartsToGeometry([
-      { geo: new T.BoxGeometry(8.8, 2.4, 0.16), y: 1.6, z: 4.85 },
-      { geo: new T.BoxGeometry(1.6, 2.0, 0.14), x: -3.0, y: 6.4, z: 4.54 },
-      { geo: new T.BoxGeometry(1.6, 2.0, 0.14), x: 0, y: 6.4, z: 4.54 },
-      { geo: new T.BoxGeometry(1.6, 2.0, 0.14), x: 3.0, y: 6.4, z: 4.54 },
+      { geo: new T.BoxGeometry(9.2, 2.5, 0.16), y: 1.65, z: 5.15 },
+      { geo: new T.BoxGeometry(1.7, 2.0, 0.14), x: -3.2, y: 6.7, z: 4.84 },
+      { geo: new T.BoxGeometry(1.7, 2.0, 0.14), x: 0, y: 6.7, z: 4.84 },
+      { geo: new T.BoxGeometry(1.7, 2.0, 0.14), x: 3.2, y: 6.7, z: 4.84 },
+    ]),
+  );
+
+  const warehouseBodyGeo = track(
+    mergePartsToGeometry([
+      { geo: new T.BoxGeometry(22.0, 7.6, 15.0), y: 3.8 },
+      { geo: new T.BoxGeometry(22.8, 0.55, 15.8), y: 7.85 },
     ]),
   );
 
   const towerList: InstanceTransform[] = [];
   const aptList: InstanceTransform[] = [];
   const cafeList: InstanceTransform[] = [];
+  const warehouseList: InstanceTransform[] = [];
   const parkSpots: [number, number][] = [];
+
+  const subwaySpots: [number, number][] = [
+    [64, 64],
+    [168, 58],
+    [236, -172],
+    [-240, -56],
+    [34, 356],
+  ];
 
   for (const bx of blockCoords) {
     for (const bz of blockCoords) {
       if (Math.abs(bz - CITY_CANAL_Z) < 30) {
         continue;
       }
-      const isLandmarkBlock = CITY_LANDMARKS.some(
-        (lm) => Math.abs(lm.x - bx) < 34 && Math.abs(lm.z - bz) < 34,
-      );
+      const isLandmarkBlock =
+        CITY_LANDMARKS.some(
+          (lm) => Math.abs(lm.x - bx) < 42 && Math.abs(lm.z - bz) < 42,
+        ) ||
+        subwaySpots.some(([sx, sz]) => Math.abs(sx - bx) < 48 && Math.abs(sz - bz) < 48);
       if (isLandmarkBlock) {
-        const subCorner = ((Math.abs(bx) + Math.abs(bz)) / 48) % 2 === 0 ? -1 : 1;
-        const fx = bx + subCorner * 22;
-        const fz = bz + subCorner * 22;
-        if (Math.abs(fx) < 310 && Math.abs(fz) < 310) {
-          cafeList.push({ x: fx, y: 0.12, z: fz, ry: subCorner > 0 ? Math.PI : 0 });
-          colliders.push({ minX: fx - 5.9, maxX: fx + 5.9, minZ: fz - 5.0, maxZ: fz + 5.0, minY: 0, maxY: 9.5, active: true });
+        const cornerOffsets: [number, number, number][] = [
+          [-30, -30, 0],
+          [30, -30, Math.PI / 2],
+          [-30, 30, Math.PI],
+          [30, 30, -Math.PI / 2],
+        ];
+        for (let ci = 0; ci < cornerOffsets.length; ci++) {
+          const [ox, oz, cRy] = cornerOffsets[ci];
+          const fx = bx + ox;
+          const fz = bz + oz;
+          if (Math.abs(fx) >= 688 || Math.abs(fz) >= 688) {
+            continue;
+          }
+          const nearLandmark = CITY_LANDMARKS.some(
+            (lm) => Math.hypot(fx - lm.x, fz - lm.z) < 28,
+          );
+          const nearSubway = subwaySpots.some(
+            ([sx, sz]) => Math.hypot(fx - sx, fz - sz) < 26,
+          );
+          if (nearLandmark || nearSubway) {
+            continue;
+          }
+          if ((ci + Math.abs(bx + bz) / 64) % 3 === 0 && Math.abs(bx) <= 320 && Math.abs(bz) <= 320) {
+            aptList.push({ x: fx, y: 0.12, z: fz, ry: cRy });
+            const sw = Math.abs(Math.sin(cRy)) > 0.7;
+            colliders.push({
+              minX: fx - (sw ? 6.0 : 7.6),
+              maxX: fx + (sw ? 6.0 : 7.6),
+              minZ: fz - (sw ? 7.6 : 6.0),
+              maxZ: fz + (sw ? 7.6 : 6.0),
+              minY: 0,
+              maxY: 15.2,
+              active: true,
+            });
+          } else {
+            cafeList.push({ x: fx, y: 0.12, z: fz, ry: cRy });
+            colliders.push({ minX: fx - 6.3, maxX: fx + 6.3, minZ: fz - 5.4, maxZ: fz + 5.4, minY: 0, maxY: 9.8, active: true });
+          }
         }
         continue;
       }
 
       const seed = Math.abs(bx * 7 + bz * 13);
-      if (seed % 5 === 0) {
+      if (seed % 6 === 0) {
         parkSpots.push([bx, bz]);
+      } else if (bz > 240 && Math.abs(bx) > 256 && seed % 3 === 1) {
+        warehouseList.push({ x: bx - 14, y: 0.12, z: bz, ry: (seed % 2) * Math.PI });
+        colliders.push({ minX: bx - 25.5, maxX: bx - 2.5, minZ: bz - 7.8, maxZ: bz + 7.8, minY: 0, maxY: 8.5, active: true });
       } else {
-        const tx = bx - 16;
-        const tz = bz - 14;
-        const hScale = 0.85 + (seed % 5) * 0.16;
+        const tx = bx - 22;
+        const tz = bz - 22;
+        const hScale = 0.86 + (seed % 6) * 0.18;
         towerList.push({ x: tx, y: 0.12, z: tz, sy: hScale });
-        colliders.push({ minX: tx - 7.0, maxX: tx + 7.0, minZ: tz - 7.0, maxZ: tz + 7.0, minY: 0, maxY: 32 * hScale, active: true });
+        colliders.push({ minX: tx - 8.0, maxX: tx + 8.0, minZ: tz - 8.0, maxZ: tz + 8.0, minY: 0, maxY: 35 * hScale, active: true });
       }
 
-      const ax = bx + 16;
-      const az = bz - 12;
+      const ax = bx + 24;
+      const az = bz - 20;
       const aRy = ((seed % 4) * Math.PI) / 2;
       aptList.push({ x: ax, y: 0.12, z: az, ry: aRy });
       const swapped = Math.abs(Math.sin(aRy)) > 0.7;
       colliders.push({
-        minX: ax - (swapped ? 5.6 : 6.8),
-        maxX: ax + (swapped ? 5.6 : 6.8),
-        minZ: az - (swapped ? 6.8 : 5.6),
-        maxZ: az + (swapped ? 6.8 : 5.6),
+        minX: ax - (swapped ? 6.0 : 7.6),
+        maxX: ax + (swapped ? 6.0 : 7.6),
+        minZ: az - (swapped ? 7.6 : 6.0),
+        maxZ: az + (swapped ? 7.6 : 6.0),
         minY: 0,
-        maxY: 14.5,
+        maxY: 15.2,
         active: true,
       });
 
-      const cx = bx - 14;
-      const cz = bz + 18;
+      const cx = bx - 22;
+      const cz = bz + 26;
       cafeList.push({ x: cx, y: 0.12, z: cz, ry: Math.PI });
-      colliders.push({ minX: cx - 5.9, maxX: cx + 5.9, minZ: cz - 5.0, maxZ: cz + 5.0, minY: 0, maxY: 9.5, active: true });
+      colliders.push({ minX: cx - 6.3, maxX: cx + 6.3, minZ: cz - 5.4, maxZ: cz + 5.4, minY: 0, maxY: 9.8, active: true });
+
+      const dx = bx + 24;
+      const dz = bz + 26;
+      cafeList.push({ x: dx, y: 0.12, z: dz, ry: 0 });
+      colliders.push({ minX: dx - 6.3, maxX: dx + 6.3, minZ: dz - 5.4, maxZ: dz + 5.4, minY: 0, maxY: 9.8, active: true });
     }
   }
 
@@ -660,6 +768,40 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
   addInstancedMeshes(ctx, cafeBodyGeo, brickTanMat, cafeList, true, true);
   addInstancedMeshes(ctx, cafeRoofGeo, canopyWineMat, cafeList, false, true);
   addInstancedMeshes(ctx, cafeGlassGeo, warmShopGlass, cafeList, false, false);
+  addInstancedMeshes(ctx, warehouseBodyGeo, warehouseCorrugatedMat, warehouseList, false, true);
+
+  const farSkyGeoHi = track(new T.BoxGeometry(28, 64, 28));
+  const farSkyGeoLo = track(new T.BoxGeometry(28, 64, 28));
+  const farSkyMat = createMaterial({ color: 0x8ea0b2, roughness: 0.72, metalness: 0.18 });
+  for (let side = 0; side < 4; side++) {
+    for (let p = -640; p <= 640; p += 160) {
+      const fx = side === 0 ? -790 : side === 1 ? 790 : p;
+      const fz = side === 2 ? -790 : side === 3 ? 790 : p;
+      const h = 0.7 + ((Math.abs(p) / 160 + side) % 4) * 0.28;
+      const lod = new T.LOD();
+      const hi = new T.Mesh(farSkyGeoHi, farSkyMat);
+      const lo = new T.Mesh(farSkyGeoLo, farSkyMat);
+      lod.addLevel(hi, 0);
+      lod.addLevel(lo, 280);
+      lod.position.set(fx, 32 * h, fz);
+      lod.scale.set(1, h, 1);
+      scene.add(lod);
+    }
+  }
+
+  const hillGeo = track(new T.ConeGeometry(95, 34, 8));
+  const hillMat = createMaterial({ color: 0x628056, roughness: 0.94 });
+  for (let a = 0; a < 16; a++) {
+    const ang = (a / 16) * Math.PI * 2;
+    const hr = 815 + (a % 3) * 35;
+    addMesh(hillGeo, hillMat, Math.cos(ang) * hr, 14, Math.sin(ang) * hr, false, false);
+  }
+
+  const soundWallMat = createMaterial({ color: 0x6d7982, roughness: 0.72 });
+  batcher.addBox(1500, 3.2, 1.4, soundWallMat, 0, 1.6, -736, { cast: false });
+  batcher.addBox(1500, 3.2, 1.4, soundWallMat, 0, 1.6, 736, { cast: false });
+  batcher.addBox(1.4, 3.2, 1500, soundWallMat, -736, 1.6, 0, { cast: false });
+  batcher.addBox(1.4, 3.2, 1500, soundWallMat, 736, 1.6, 0, { cast: false });
 
   const parkRingList: InstanceTransform[] = [];
   const parkWaterList: InstanceTransform[] = [];
@@ -674,19 +816,19 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
   addInstancedMeshes(
     ctx,
     new T.CylinderGeometry(3.2, 3.2, 0.12, 20),
-    createMaterial({ color: 0x4caed1, roughness: 0.12 }),
+    createMaterial({ color: 0x4caed1, roughness: 0.1 }),
     parkWaterList,
     false,
     false,
   );
 
-  buildSedanCar(ctx, -91.5, 0.03, -44, 0, 0x3b5978, true);
-  buildSedanCar(ctx, 91.5, 0.03, 44, Math.PI, 0xb84c38, true);
+  buildSedanCar(ctx, -123.5, 0.03, -44, 0, 0x3b5978, true);
+  buildSedanCar(ctx, 123.5, 0.03, 44, Math.PI, 0xb84c38, true);
   buildSedanCar(ctx, 44, 0.03, -5.0, Math.PI / 2, 0xd4c8b4, true);
   buildSedanCar(ctx, -44, 0.03, 5.0, -Math.PI / 2, 0x4b6e58, true);
-  buildSedanCar(ctx, -187.5, 0.03, 72, 0, 0xc7923e, true);
-  buildSedanCar(ctx, 187.5, 0.03, -72, Math.PI, 0x5c6978, true);
-  buildSedanCar(ctx, -5.0, 0.03, -155, 0, 0x7b4c63, true);
+  buildSedanCar(ctx, -251.5, 0.03, 88, 0, 0xc7923e, true);
+  buildSedanCar(ctx, 251.5, 0.03, -88, Math.PI, 0x5c6978, true);
+  buildSedanCar(ctx, -5.0, 0.03, -195, 0, 0x7b4c63, true);
   buildSedanCar(ctx, 5.0, 0.03, 96, Math.PI / 2, 0x2c637d, true);
 
   const portalRings: THREE.Mesh[] = [];
@@ -702,6 +844,7 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
     interactZ: number,
     signY = 3.5,
     signRy = 0,
+    interactId = 'city_enter_' + id,
   ) {
     portalPadTransforms.push({ x: interactX, y: 0.17, z: interactZ });
     const ring = addMesh(
@@ -734,7 +877,7 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
       0x3b424a,
     );
     addInteract(
-      'city_enter_' + id,
+      interactId,
       V(interactX, 1.45, interactZ),
       `进入「${title}」`,
       sub,
@@ -751,139 +894,192 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
     );
   }
 
-  addBox(12.0, 9.6, 12.0, concMat, -48, 4.9, -48, true);
-  addBox(12.8, 0.42, 12.8, darkMetal, -48, 9.85, -48, false);
+  function buildSubwayEntranceStructure(
+    sx: number,
+    sz: number,
+    stationTitle: string,
+    lineSub: string,
+    interactId: string,
+    ry = 0,
+  ) {
+    const dirZ = ry === Math.PI ? -1 : 1;
+    batcher.addBox(12.2, 0.55, 13.0, concMat, sx, 0.35, sz, { cast: false });
+    batcher.addBox(11.6, 3.9, 12.0, glassBlue, sx, 2.55, sz, { cast: false });
+    batcher.addBox(12.6, 0.44, 12.8, createMaterial({ color: 0x1f3c5c }), sx, 4.65, sz, { cast: false });
+    batcher.addBox(0.28, 3.8, 0.28, darkMetal, sx - 5.6, 2.5, sz - dirZ * 5.8, { cast: false });
+    batcher.addBox(0.28, 3.8, 0.28, darkMetal, sx + 5.6, 2.5, sz - dirZ * 5.8, { cast: false });
+    batcher.addBox(6.8, 0.26, 0.26, createMaterial({ color: 0x2d6aa6 }), sx, 3.6, sz - dirZ * 6.05, { cast: false });
+    for (let st = 0; st < 5; st++) {
+      batcher.addBox(5.6, 0.22, 0.9, darkMetal, sx, 0.45 - st * 0.14, sz - dirZ * (4.6 - st * 0.95), { cast: false });
+    }
+    colliders.push({ minX: sx - 6.1, maxX: sx + 6.1, minZ: sz - 6.3, maxZ: sz + 6.3, minY: 0, maxY: 4.8, active: true });
+    registerLandmark('subway', stationTitle, lineSub, 0x7ab4e0, sx, sz - dirZ * 10.5, 3.5, ry === Math.PI ? 0 : ry, interactId);
+  }
+
+  addBox(13.6, 11.4, 13.6, concMat, -64, 5.8, -192, true);
+  batcher.addBox(14.4, 0.46, 14.4, darkMetal, -64, 11.7, -192, { cast: false });
+  batcher.addBox(2.2, 2.2, 2.2, concMat, -62, 12.6, -190, { cast: false });
   const miniFan = addMesh(
     new T.TorusGeometry(0.95, 0.16, 10, 22),
     createMaterial({ color: 0xd4dade, metalness: 0.55 }),
-    -50.6,
-    11.0,
-    -48,
+    -66.6,
+    13.0,
+    -192,
   );
-  addCylinder(0.08, 0.08, 2.8, 10, darkMetal, -45.2, 11.2, -50.2);
-  addMesh(new T.ConeGeometry(0.28, 1.1, 10), createMaterial({ color: 0xd96236 }), -44.6, 12.4, -50.2).rotation.z =
-    -Math.PI / 2;
-  registerLandmark('platform', '高处平台', '天台观测塔 · 214m', 0xc8d8e6, -48, -32, 3.5, 0);
+  batcher.add({ geo: new T.CylinderGeometry(0.08, 0.08, 2.8, 10), mat: darkMetal, x: -61.2, y: 13.2, z: -194.2, cast: false });
+  batcher.add({ geo: new T.ConeGeometry(0.28, 1.1, 10), mat: createMaterial({ color: 0xd96236 }), x: -60.6, y: 14.4, z: -194.2, rz: -Math.PI / 2, cast: false });
+  registerLandmark('platform', '高处平台', '天台观测塔 · 214m', 0xc8d8e6, -64, -172, 3.5, 0);
 
-  addBox(12.2, 19.5, 12.2, winMatB, -48, 9.9, -144, true);
-  addBox(12.9, 0.45, 12.9, darkMetal, -48, 19.8, -144, false);
-  addBox(5.2, 0.24, 2.4, darkMetal, -48, 3.6, -137.0, false);
-  addBox(4.4, 3.2, 0.18, glassBlue, -48, 1.7, -137.8, false);
-  addCylinder(0.08, 0.18, 4.2, 10, darkMetal, -48, 21.8, -144, false);
-  registerLandmark('office', '写字楼念词', '幕墙办公楼 · 讲台', 0x9ec9eb, -48, -128, 3.5, 0);
+  addBox(13.8, 22.0, 13.8, winMatB, -64, 11.1, -64, true);
+  batcher.addBox(14.5, 0.48, 14.5, darkMetal, -64, 22.3, -64, { cast: false });
+  batcher.addBox(5.8, 0.26, 2.6, darkMetal, -64, 3.8, -56.2, { cast: false });
+  batcher.addBox(4.8, 3.4, 0.18, glassBlue, -64, 1.8, -56.9, { cast: false });
+  batcher.add({ geo: new T.CylinderGeometry(0.1, 0.2, 4.6, 10), mat: darkMetal, x: -64, y: 24.4, z: -64, cast: false });
+  registerLandmark('office', '写字楼念词', '幕墙办公楼 · 相邻大商场', 0x9ec9eb, -64, -44, 3.5, 0);
 
-  addBox(13.6, 7.2, 12.6, creamPlasterMat, 48, 3.7, -48, true);
-  addBox(14.2, 0.72, 3.2, canopyWineMat, 48, 5.4, -41.4, false);
-  addCylinder(2.1, 2.1, 0.65, 20, createMaterial({ color: 0xd99b4e }), 48, 7.7, -48);
-  addCylinder(2.2, 2.2, 0.34, 20, createMaterial({ color: 0x6b321e }), 48, 8.2, -48);
-  addCylinder(2.14, 2.14, 0.46, 20, createMaterial({ color: 0xe6ad5c }), 48, 8.58, -48);
-  registerLandmark('mall', '大商场汉堡店', '炙烤牛肉汉堡站', 0xf2b554, 48, -32, 3.5, 0);
+  addBox(15.6, 8.2, 14.2, creamPlasterMat, 64, 4.2, -64, true);
+  batcher.addBox(16.2, 0.78, 3.4, canopyWineMat, 64, 5.9, -56.4, { cast: false });
+  batcher.add({ geo: new T.CylinderGeometry(2.3, 2.3, 0.7, 20), mat: createMaterial({ color: 0xd99b4e }), x: 64, y: 8.7, z: -64, cast: false });
+  batcher.add({ geo: new T.CylinderGeometry(2.4, 2.4, 0.36, 20), mat: createMaterial({ color: 0x6b321e }), x: 64, y: 9.25, z: -64, cast: false });
+  batcher.add({ geo: new T.CylinderGeometry(2.34, 2.34, 0.48, 20), mat: createMaterial({ color: 0xe6ad5c }), x: 64, y: 9.65, z: -64, cast: false });
+  registerLandmark('mall', '大商场汉堡店', '炙烤牛肉汉堡站 · 连写字楼', 0xf2b554, 64, -44, 3.5, 0);
 
   const hospMat = createMaterial({ color: 0xe8efed, roughness: 0.55 });
-  addBox(13.8, 8.2, 12.0, hospMat, 48, 4.2, -144, true);
-  addBox(4.8, 0.22, 2.2, darkMetal, 48, 3.7, -137.2, false);
-  addBox(2.6, 3.4, 0.34, createMaterial({ color: 0x697d85, metalness: 0.48 }), 48, 1.8, -137.8, false);
-  addBox(0.45, 1.65, 0.16, createMaterial({ color: 0xc93b32 }), 48, 5.4, -137.9, false);
-  addBox(1.65, 0.45, 0.16, createMaterial({ color: 0xc93b32 }), 48, 5.4, -137.9, false);
-  registerLandmark('hospital', '医院厚门走廊', '隔离屏蔽门区', 0x77c4d9, 48, -128, 3.5, 0);
+  addBox(15.6, 9.2, 13.4, hospMat, 192, 4.7, -192, true);
+  batcher.addBox(5.2, 0.24, 2.4, darkMetal, 192, 3.9, -184.4, { cast: false });
+  batcher.addBox(2.8, 3.6, 0.36, createMaterial({ color: 0x697d85, metalness: 0.48 }), 192, 1.9, -185.1, { cast: false });
+  batcher.addBox(0.5, 1.85, 0.18, createMaterial({ color: 0xc93b32 }), 192, 5.8, -185.2, { cast: false });
+  batcher.addBox(1.85, 0.5, 0.18, createMaterial({ color: 0xc93b32 }), 192, 5.8, -185.2, { cast: false });
+  registerLandmark('hospital', '医院厚门走廊', '隔离屏蔽门区 · 邻航站楼', 0x77c4d9, 192, -172, 3.5, 0);
 
-  addBox(16.0, 5.2, 11.4, createMaterial({ color: 0xe3e9ee }), 240, 2.7, -240, true);
-  addBox(5.8, 4.4, 5.8, glassBlue, 234, 7.2, -240, false);
-  const jetBodyMat = createMaterial({ color: 0xf4f6f8, roughness: 0.3, metalness: 0.25 });
-  const jetFuse = addCylinder(0.62, 0.62, 7.8, 18, jetBodyMat, 241, 7.2, -234);
-  jetFuse.rotation.x = Math.PI / 2;
-  addMesh(new T.ConeGeometry(0.62, 1.5, 18), jetBodyMat, 241, 7.2, -229.4).rotation.x = Math.PI / 2;
-  addBox(9.2, 0.18, 2.1, createMaterial({ color: 0x245682 }), 241, 7.1, -234, false);
-  addBox(0.18, 1.8, 1.4, createMaterial({ color: 0x245682 }), 241, 8.2, -237.4, false);
-  registerLandmark('airport', '机场登机玻璃门', '03号登机口 · 客机', 0x99d1f0, 240, -222, 3.5, 0);
+  addBox(20.0, 5.8, 13.0, createMaterial({ color: 0xe3e9ee }), 320, 3.0, -192, true);
+  batcher.addBox(6.4, 5.0, 6.4, glassBlue, 312, 8.2, -192, { cast: false });
+  const jetBodyMat = track(new T.MeshPhysicalMaterial({ color: 0xf4f6f8, roughness: 0.22, clearcoat: 0.85 }));
+  const jetWingMat = createMaterial({ color: 0x245682, roughness: 0.32, metalness: 0.28 });
+  batcher.add({ geo: new T.CylinderGeometry(0.68, 0.68, 8.6, 18), mat: jetBodyMat, x: 322, y: 7.9, z: -185, rx: Math.PI / 2, cast: false });
+  batcher.add({ geo: new T.ConeGeometry(0.68, 1.65, 18), mat: jetBodyMat, x: 322, y: 7.9, z: -180.0, rx: Math.PI / 2, cast: false });
+  batcher.addBox(10.2, 0.2, 2.3, jetWingMat, 322, 7.8, -185, { cast: false });
+  batcher.addBox(0.2, 2.0, 1.6, jetWingMat, 322, 9.0, -188.6, { cast: false });
+  registerLandmark('airport', '机场登机玻璃门', '03号登机口 · 毗邻医院', 0x99d1f0, 320, -172, 3.5, 0);
 
-  addCylinder(6.8, 7.4, 2.4, 28, createMaterial({ color: 0xeaf6f8 }), 240, 1.3, -48, true);
-  addMesh(new T.SphereGeometry(6.4, 24, 14, 0, Math.PI * 2, 0, Math.PI / 2), glassBlue, 240, 2.4, -48, false);
+  addCylinder(7.6, 8.2, 2.6, 28, createMaterial({ color: 0xeaf6f8 }), 448, 1.4, -64, true);
+  addMesh(new T.SphereGeometry(7.2, 24, 14, 0, Math.PI * 2, 0, Math.PI / 2), glassBlue, 448, 2.6, -64, false);
   const slideRing = addMesh(
-    new T.TorusGeometry(3.6, 0.38, 10, 28),
+    new T.TorusGeometry(4.0, 0.42, 10, 28),
     createMaterial({ color: 0xf0829d }),
-    240,
-    3.8,
-    -48,
+    448,
+    4.1,
+    -64,
   );
   slideRing.rotation.x = 0.65;
-  registerLandmark('waterpark', '商场水上乐园', '二层戏水圆筒', 0xf287a4, 222, -48, 3.5, Math.PI / 2);
+  registerLandmark('waterpark', '商场水上乐园', '二层戏水圆筒', 0xf287a4, 428, -64, 3.5, Math.PI / 2);
 
-  addBox(12.2, 6.2, 10.8, createMaterial({ color: 0xdbe8df }), -144, 3.2, -144, true);
-  addMesh(new T.ConeGeometry(8.2, 3.0, 4), createMaterial({ color: 0x5c8c72 }), -144, 7.8, -144).rotation.y = Math.PI / 4;
-  registerLandmark('infirmary', '小学医务室', 'F字形绿墙走廊', 0x96d4b2, -144, -128, 3.5, 0);
+  addBox(13.8, 6.8, 12.2, createMaterial({ color: 0xdbe8df }), -192, 3.5, -192, true);
+  batcher.add({ geo: new T.ConeGeometry(9.0, 3.3, 4), mat: createMaterial({ color: 0x5c8c72 }), x: -192, y: 8.5, z: -192, ry: Math.PI / 4, cast: false });
+  registerLandmark('infirmary', '小学医务室', 'F字形绿墙走廊 · 连校园', 0x96d4b2, -192, -172, 3.5, 0);
 
-  addBox(12.4, 6.2, 9.8, createMaterial({ color: 0xebe3d3 }), -144, 3.2, -48, true);
-  addBox(2.8, 1.2, 1.1, darkMetal, -138, 0.7, -41.5, true);
-  addBox(2.3, 0.16, 0.8, createMaterial({ color: 0xd9481c, emissive: 0xb82e0c, emissiveIntensity: 0.9 }), -138, 1.36, -41.5, false);
-  registerLandmark('school_bbq', '小学门外烧烤', '教室与炭火烤摊', 0xf0a66e, -144, -32, 3.5, 0);
+  addBox(14.0, 6.8, 11.2, createMaterial({ color: 0xebe3d3 }), -192, 3.5, -64, true);
+  addBox(3.0, 1.3, 1.2, darkMetal, -185, 0.75, -56.8, true);
+  batcher.addBox(2.5, 0.18, 0.85, createMaterial({ color: 0xd9481c, emissive: 0xb82e0c, emissiveIntensity: 0.9 }), -185, 1.46, -56.8, { cast: false });
+  registerLandmark('school_bbq', '小学门外烧烤', '教室与炭火烤摊 · 邻医务室', 0xf0a66e, -192, -44, 3.5, 0);
 
-  addBox(11.6, 5.8, 10.6, createMaterial({ color: 0xf2eee3 }), -48, 3.0, 48, true);
-  addBox(12.0, 1.25, 11.0, canopyForestMat, -48, 6.1, 48, false);
-  addBox(12.0, 0.32, 11.0, createMaterial({ color: 0xd97a38 }), -48, 5.3, 48, false);
-  addBox(7.8, 0.16, 3.2, timberMat, -48, 0.2, 39.6, false);
-  registerLandmark('convenience', '便利店与修路木道', '24H热关东煮', 0xe8c47a, -48, 32, 3.5, 0);
-
-  addBox(11.4, 0.6, 12.2, concMat, 48, 0.4, 48, true);
-  addBox(10.8, 3.8, 11.4, glassBlue, 48, 2.6, 48, true);
-  addBox(11.6, 0.4, 12.0, createMaterial({ color: 0x1f3c5c }), 48, 4.6, 48, false);
-  registerLandmark('subway', '多线地铁站', '1/4/7号线换乘站', 0x7ab4e0, 48, 32, 3.5, 0);
-
-  addBox(10.6, 5.6, 10.6, createMaterial({ color: 0xebe4d5 }), 144, 2.9, 48, true);
-  addMesh(new T.ConeGeometry(7.8, 3.6, 4), roofClayMat, 144, 7.5, 48).rotation.y = Math.PI / 4;
-  addBox(1.8, 2.2, 0.2, createMaterial({ color: 0xf2e5b8 }), 144, 2.4, 42.6, false);
-  registerLandmark('studio', '小画室', '地铁旁画架工坊', 0x5d8ec7, 144, 32, 3.5, 0);
-
-  addBox(11.8, 7.6, 11.8, createMaterial({ map: tex.concrete('#484c52', 0.2, 'lm_zig') }), -48, 3.9, 240, true);
-  addBox(7.6, 0.65, 7.6, createMaterial({ color: 0x89949e, roughness: 0.45 }), -48, 7.95, 240, false);
-  addBox(6.2, 0.3, 6.2, createMaterial({ color: 0xf2cf5b, emissive: 0xe6b53c, emissiveIntensity: 0.65 }), -48, 8.32, 240, false);
-  for (let s = 0; s < 6; s++) {
-    addBox(2.6, 0.48, 1.0, darkMetal, -43.5, 0.5 + s * 0.68, 243 - s * 1.15, false);
+  addBox(12.6, 6.2, 11.6, createMaterial({ color: 0xf2eee3 }), -64, 3.2, 64, true);
+  batcher.addBox(13.0, 1.3, 12.0, canopyForestMat, -64, 6.5, 64, { cast: false });
+  batcher.addBox(13.0, 0.34, 12.0, createMaterial({ color: 0xd97a38 }), -64, 5.7, 64, { cast: false });
+  batcher.addBox(8.6, 0.18, 3.4, timberMat, -64, 0.2, 55.2, { cast: false });
+  const coneMat = createMaterial({ color: 0xeb6123, roughness: 0.45 });
+  const barMat = createMaterial({ color: 0xe64d24, roughness: 0.5 });
+  const warnBulbMat = createMaterial({ color: 0xffb830, emissive: 0xff9212, emissiveIntensity: 1.35 });
+  for (const cx of [-74.5, -70.0, -58.0, -53.5]) {
+    batcher.add({ geo: new T.ConeGeometry(0.32, 0.86, 10), mat: coneMat, x: cx, y: 0.55, z: 51.8, cast: false });
+    batcher.addBox(0.75, 0.12, 0.75, darkMetal, cx, 0.16, 51.8, { cast: false });
   }
-  registerLandmark('zigzag', '之字形台阶花田', '光柱与一米花田', 0xf2e394, -48, 222, 3.5, 0);
+  for (const bx of [-73.5, -54.5]) {
+    batcher.addBox(2.2, 1.05, 0.48, barMat, bx, 0.62, 56.2, { cast: false });
+    batcher.addBox(2.2, 0.25, 0.52, createMaterial({ map: tex.hazard('city_cw_haz') }), bx, 0.88, 56.2, { cast: false });
+    batcher.add({ geo: new T.SphereGeometry(0.11, 8, 8), mat: warnBulbMat, x: bx, y: 1.25, z: 56.2, cast: false });
+  }
+  addDoubleSign(
+    2.6,
+    0.84,
+    tex.sign('前方管道施工 · 慢行绕道', '#d97a1f', '#1c1914', '铺设临时木道 · 注意安全', false, 2.6 / 0.84),
+    -73.0,
+    1.85,
+    53.5,
+    0,
+    0x3b3830,
+  );
+  registerLandmark('convenience', '便利店与修路木道', '24H热关东煮 · 门前修路', 0xe8c47a, -64, 44, 3.5, 0);
 
-  addBox(12.6, 0.34, 12.6, concMat, -144, 0.22, 48, false);
-  buildPottedPlant(ctx, -140, 0.22, 44, 2.0, 0x5c7d42);
-  buildSedanCar(ctx, -143, 0.22, 52, Math.PI / 2, 0xc8ced1, true);
-  registerLandmark('park_lot', '小区林荫停车场', '香樟树荫与单车', 0x8cc775, -126, 48, 3.5, Math.PI / 2);
+  buildSubwayEntranceStructure(64, 64, '多线地铁站', '1/4/7号线换乘总站', 'city_enter_subway', Math.PI);
+  buildSubwayEntranceStructure(168, 58, '地铁·画室东口', '1号线 · 直通小画室旁', 'city_enter_subway_studio', Math.PI);
+  buildSubwayEntranceStructure(236, -172, '地铁·航站医疗口', '4号线 · 机场医院联络口', 'city_enter_subway_north', 0);
+  buildSubwayEntranceStructure(-240, -56, '地铁·学园西路口', '7号线 · 小学停车场通道', 'city_enter_subway_west', 0);
+  buildSubwayEntranceStructure(34, 356, '地铁·运河南岸口', '4号线 · 南城文化花田', 'city_enter_subway_south', 0);
 
-  addBox(12.2, 4.2, 11.8, createMaterial({ color: 0x5a6066 }), -240, 2.2, 240, true);
-  addBox(8.2, 2.8, 0.26, createMaterial({ color: 0x16191e }), -240, 1.5, 234.0, false);
-  addBox(7.6, 0.26, 0.24, createMaterial({ map: tex.hazard('lm_gar_h') }), -240, 2.0, 231.5, false);
-  registerLandmark('garage', '地下车库', 'B2 电梯与坡道', 0xc7b588, -240, 222, 3.5, 0);
+  addBox(11.6, 6.0, 11.6, createMaterial({ color: 0xebe4d5 }), 192, 3.1, 64, true);
+  batcher.add({ geo: new T.ConeGeometry(8.4, 3.9, 4), mat: roofClayMat, x: 192, y: 8.1, z: 64, ry: Math.PI / 4, cast: false });
+  batcher.addBox(2.0, 2.4, 0.22, createMaterial({ color: 0xf2e5b8 }), 192, 2.5, 58.1, { cast: false });
+  registerLandmark('studio', '小画室', '地铁东口旁画架工坊', 0x5d8ec7, 192, 44, 3.5, 0);
+
+  addBox(13.2, 8.2, 13.2, createMaterial({ map: tex.concrete('#484c52', 0.2, 'lm_zig') }), -64, 4.2, 448, true);
+  batcher.addBox(8.4, 0.7, 8.4, createMaterial({ color: 0x89949e, roughness: 0.45 }), -64, 8.6, 448, { cast: false });
+  batcher.addBox(6.8, 0.34, 6.8, createMaterial({ color: 0xf2cf5b, emissive: 0xe6b53c, emissiveIntensity: 0.65 }), -64, 9.0, 448, { cast: false });
+  for (let s = 0; s < 6; s++) {
+    batcher.addBox(2.8, 0.5, 1.0, darkMetal, -59.0, 0.55 + s * 0.72, 451 - s * 1.15, { cast: false });
+  }
+  registerLandmark('zigzag', '之字形台阶花田', '光柱与一米花田', 0xf2e394, -64, 428, 3.5, 0);
+
+  batcher.addBox(14.0, 0.36, 14.0, concMat, -192, 0.22, 64, { cast: false });
+  buildPottedPlant(ctx, -187, 0.22, 59, 2.1, 0x5c7d42);
+  buildSedanCar(ctx, -191, 0.22, 68, Math.PI / 2, 0xc8ced1, true);
+  registerLandmark('park_lot', '小区林荫停车场', '香樟树荫 · 毗邻车库', 0x8cc775, -172, 64, 3.5, Math.PI / 2);
+
+  addBox(13.6, 4.6, 12.8, createMaterial({ color: 0x5a6066 }), -320, 2.4, 64, true);
+  batcher.addBox(8.8, 3.0, 0.28, createMaterial({ color: 0x16191e }), -320, 1.6, 57.5, { cast: false });
+  batcher.addBox(8.2, 0.28, 0.24, createMaterial({ map: tex.hazard('lm_gar_h') }), -320, 2.1, 54.8, { cast: false });
+  registerLandmark('garage', '地下车库', 'B2 电梯与坡道 · 邻停车场', 0xc7b588, -320, 44, 3.5, 0);
 
   const rockLMMat = createMaterial({
     map: tex.concrete('#5e574e', 0.22, 'lm_cv'),
-    normalMap: tex.concreteNormal('lm_cvn', 2.6),
+    normalMap: tex.rockNormal('lm_cvn', 2.6),
     roughness: 0.92,
   });
   const caveInnerMat = createMaterial({ color: 0x11151a, roughness: 0.96 });
-  addBox(11.4, 2.0, 11.4, rockLMMat, 240, 1.1, 48, false);
-  addBox(3.8, 6.0, 10.6, rockLMMat, 236.5, 3.6, 44.0, false);
-  addBox(3.8, 6.0, 10.6, rockLMMat, 236.5, 3.6, 52.0, false);
-  addBox(9.8, 2.4, 11.6, rockLMMat, 241.0, 7.2, 48, false);
-  addBox(4.0, 4.6, 5.4, caveInnerMat, 239.0, 3.0, 48, false);
+  batcher.addBox(12.6, 2.2, 12.6, rockLMMat, 448, 1.2, 320, { cast: false });
+  batcher.addBox(4.0, 6.4, 11.4, rockLMMat, 444.2, 3.8, 315.8, { cast: false });
+  batcher.addBox(4.0, 6.4, 11.4, rockLMMat, 444.2, 3.8, 324.2, { cast: false });
+  batcher.addBox(10.6, 2.6, 12.4, rockLMMat, 449.2, 7.6, 320, { cast: false });
+  batcher.addBox(4.4, 4.8, 5.8, caveInnerMat, 447.0, 3.2, 320, { cast: false });
   const crysMat = createMaterial({ color: 0x7bdcf0, emissive: 0x2f8fa3, emissiveIntensity: 0.85 });
-  addMesh(new T.OctahedronGeometry(0.85, 0), crysMat, 234.8, 1.5, 45.2);
-  addMesh(new T.OctahedronGeometry(0.58, 0), crysMat, 234.4, 1.1, 50.6);
-  colliders.push({ minX: 234.5, maxX: 245.6, minZ: 42.2, maxZ: 53.8, minY: 0, maxY: 8.5, active: true });
-  registerLandmark('cave', '幽深洞穴', '狭长石灰岩溶洞', 0xe6be9c, 222, 48, 3.5, Math.PI / 2);
+  batcher.add({ geo: new T.OctahedronGeometry(0.9, 0), mat: crysMat, x: 442.4, y: 1.5, z: 317.0, cast: false });
+  batcher.add({ geo: new T.OctahedronGeometry(0.62, 0), mat: crysMat, x: 442.0, y: 1.1, z: 322.8, cast: false });
+  colliders.push({ minX: 442.0, maxX: 454.2, minZ: 313.8, maxZ: 326.2, minY: 0, maxY: 8.8, active: true });
+  registerLandmark('cave', '幽深洞穴', '石灰岩溶洞 · 通地下街', 0xe6be9c, 428, 320, 3.5, Math.PI / 2);
 
-  addBox(12.6, 1.8, 12.6, createMaterial({ map: tex.lava(), emissive: 0x6e1a07, emissiveIntensity: 0.45 }), 240, 0.95, 240, true);
-  const obsidianMat = createMaterial({ color: 0x3b2c2a, roughness: 0.75 });
-  addCylinder(0.72, 1.5, 7.2, 6, obsidianMat, 240, 4.4, 240, true);
-  addCylinder(0.45, 1.0, 4.6, 6, obsidianMat, 237, 3.1, 242.5, false);
-  addCylinder(0.42, 0.95, 4.2, 6, obsidianMat, 243, 2.9, 237.6, false);
-  addMesh(new T.OctahedronGeometry(1.15, 0), createMaterial({ color: 0xff6b3d, emissive: 0xff4500, emissiveIntensity: 1.1 }), 240, 8.6, 240);
-  registerLandmark('hellstone', '地狱石平台', '玄武岩与岩浆裂隙', 0xff6b3d, 240, 222, 3.5, 0);
+  addBox(13.8, 2.0, 13.8, createMaterial({ map: tex.lava(), emissive: 0x6e1a07, emissiveIntensity: 0.45 }), 576, 1.05, 448, true);
+  const obsidianMat = createMaterial({ color: 0x3b2c2a, normalMap: tex.rockNormal('lm_helln', 2.4), roughness: 0.75 });
+  batcher.add({ geo: new T.CylinderGeometry(0.76, 1.6, 7.6, 6), mat: obsidianMat, x: 576, y: 4.7, z: 448 });
+  batcher.add({ geo: new T.CylinderGeometry(0.48, 1.05, 4.9, 6), mat: obsidianMat, x: 573, y: 3.3, z: 450.6, cast: false });
+  batcher.add({ geo: new T.CylinderGeometry(0.45, 1.0, 4.5, 6), mat: obsidianMat, x: 579, y: 3.1, z: 445.6, cast: false });
+  batcher.add({
+    geo: new T.OctahedronGeometry(1.2, 0),
+    mat: createMaterial({ color: 0xff6b3d, emissive: 0xff4500, emissiveIntensity: 1.1 }),
+    x: 576,
+    y: 9.0,
+    z: 448,
+    cast: false,
+  });
+  registerLandmark('hellstone', '地狱石平台', '玄武岩与岩浆裂隙', 0xff6b3d, 576, 428, 3.5, 0);
 
-  addBox(18.0, 8.2, 12.0, createMaterial({ color: 0xcfd6d3, roughness: 0.62 }), 0, 4.2, -256, true);
-  addBox(4.8, 5.4, 0.28, glassBlue, 0, 2.9, -249.8, false);
-  addBox(19.0, 0.65, 4.6, createMaterial({ color: 0xaab4b0 }), 0, 8.5, -248.4, false);
-  addBox(7.2, 0.36, 2.8, createMaterial({ color: 0xbac2bf }), 0, 0.3, -248.8, false);
-  buildPottedPlant(ctx, -6.4, 0.16, -248.0, 2.0, 0x868f8a);
-  buildPottedPlant(ctx, 6.4, 0.16, -248.0, 2.0, 0x868f8a);
-  registerLandmark('backyard', '博物馆清晨后院', '清晨微光绣球庭院', 0xf2f7f2, 0, -238, 3.7, 0);
+  addBox(20.0, 9.0, 13.2, createMaterial({ color: 0xcfd6d3, roughness: 0.62 }), 0, 4.6, -448, true);
+  batcher.addBox(5.2, 5.8, 0.28, glassBlue, 0, 3.1, -441.2, { cast: false });
+  batcher.addBox(21.0, 0.7, 4.8, createMaterial({ color: 0xaab4b0 }), 0, 9.3, -439.8, { cast: false });
+  batcher.addBox(7.8, 0.38, 3.0, createMaterial({ color: 0xbac2bf }), 0, 0.3, -440.2, { cast: false });
+  batcher.add({ geo: new T.ConeGeometry(3.4, 3.0, 4), mat: roofSlateMat, x: 0, y: 11.1, z: -448, ry: Math.PI / 4, cast: false });
+  buildPottedPlant(ctx, -6.8, 0.16, -439.2, 2.0, 0x868f8a);
+  buildPottedPlant(ctx, 6.8, 0.16, -439.2, 2.0, 0x868f8a);
+  registerLandmark('backyard', '博物馆清晨后院', '清晨微光紫绣球庭院', 0xf2f7f2, 0, -428, 3.7, 0);
 
   addInstancedMeshes(
     ctx,
@@ -905,13 +1101,19 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
   buildParkBench(ctx, -11.5, 0.12, 12.6, Math.PI / 4, true);
   buildParkBench(ctx, 11.5, 0.12, 12.6, -Math.PI / 4, true);
 
-  void coolShopGlass;
+  batcher.flush();
 
   updaters.push((dt, t) => {
     spireRing.rotation.y += dt * 0.6;
     clockCrown.rotation.y += dt * 1.1;
     clockCrown.position.y = 8.55 + Math.sin(t * 2.1) * 0.18;
     miniFan.rotation.z += dt * 3.5;
+    waterTex.offset.x = (t * 0.018) % 1;
+    for (let i = 0; i < barges.length; i++) {
+      const b = barges[i];
+      b.grp.position.x = b.baseX + Math.sin(t * 0.18 + b.phase) * 11.5;
+      b.grp.position.y = Math.sin(t * 1.6 + b.phase) * 0.04;
+    }
     for (let i = 0; i < portalRings.length; i++) {
       portalRings[i].rotation.y = t * 1.2 + i * 0.35;
     }
@@ -932,6 +1134,6 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
   return {
     pos: V(0, 1.65, 24.5),
     yaw: 0,
-    whisper: '欢迎来到微缩城市！按 [G] 召唤重型厢式卡车，按住 [Shift] 氮气全速飞驰、翻越运河大桥，走进地标光环按 [E] 进入现场。',
+    whisper: '欢迎来到城市街道！按 [G] 召唤重型厢式卡车，按住 [Shift] 氮气全速飞驰、撞飞路灯、翻越运河大桥，走进地标光环按 [E] 进入现场。',
   };
 }

@@ -1,6 +1,11 @@
 import type { SceneContext } from './sceneContext';
 import type { SceneInitResult } from '../types/game';
-import { buildParkBench } from '../engine/propKit';
+import {
+  addContactShadow,
+  buildDoorAssembly,
+  buildParkBench,
+  createBatcher,
+} from '../engine/propKit';
 
 export function buildHospitalScene(ctx: SceneContext): SceneInitResult {
   const {
@@ -34,36 +39,43 @@ export function buildHospitalScene(ctx: SceneContext): SceneInitResult {
   } = ctx;
 
   scene.background = new T.Color(0xd7e1e2);
-  scene.fog = new T.Fog(0xd7e1e2, 16, 48);
-  scene.add(new T.HemisphereLight(0xf2f8fa, 0x829194, 0.85));
-  const c1 = new T.PointLight(0xffffff, 0.55, 18);
+  scene.fog = new T.Fog(0xd7e1e2, 18, 52);
+  scene.add(new T.HemisphereLight(0xf2f8fa, 0x829194, 0.92));
+  const c1 = new T.PointLight(0xffffff, 0.62, 18);
   c1.position.set(0, 3.8, 7);
   scene.add(c1);
-  const c2 = new T.PointLight(0xeef7f9, 0.6, 18);
+  const c2 = new T.PointLight(0xeef7f9, 0.65, 18);
   c2.position.set(-4.5, 3.8, -4);
   scene.add(c2);
-  const c3 = new T.PointLight(0xd9ecf2, 0.55, 18);
+  const c3 = new T.PointLight(0xd9ecf2, 0.6, 18);
   c3.position.set(4.7, 3.8, -4);
   scene.add(c3);
 
-  const bump = tex.bumpNoise('hosp_b', 18);
+  const batcher = createBatcher(ctx);
   const flTex = tex.tiles('#dde2e1', '#d3d9d8', '#b9c0bf', 6, 'hosp_f');
   flTex.repeat.set(3, 5);
   const flMat = createMaterial({
     map: flTex,
-    normalMap: tex.concreteNormal('hosp_fl_n', 0.8),
-    roughness: 0.34,
+    normalMap: tex.tileNormal(6, 'hosp_fl_n', 1.3),
+    roughness: 0.3,
+    metalness: 0.05,
   });
-  const wMat = createMaterial({ color: 0xe5eceb, roughness: 0.88 });
+  const wMat = createMaterial({
+    color: 0xe5eceb,
+    normalMap: tex.concreteNormal('hosp_wn', 0.7),
+    roughness: 0.86,
+  });
   const ceilMat = createMaterial({ color: 0xf3f5f5, roughness: 0.9 });
-  const crashRailMat = createMaterial({ color: 0x7a9ea8, roughness: 0.45 });
-  const ceilLightMat = createMaterial({ color: 0xf7fcfc, emissive: 0xdff2f5, emissiveIntensity: 0.92 });
+  const crashRailMat = createMaterial({ color: 0x7a9ea8, roughness: 0.42 });
+  const ceilLightMat = createMaterial({ color: 0xf7fcfc, emissive: 0xdff2f5, emissiveIntensity: 0.95 });
+  const trofferBezelMat = createMaterial({ color: 0xc8d0d2, metalness: 0.48, roughness: 0.38 });
 
   addBox(14.4, 0.2, 26.2, flMat, -0.3, -0.1, -1.6, true, false, true);
   addBox(16.0, 0.2, 28.0, ceilMat, 0, 4.2, -1.5, false);
 
   for (const [lx, lz] of [[0, 7.5], [-4.5, -1.0], [-4.5, -7.5], [4.7, -1.0], [4.7, -7.5], [4.7, -12.0]]) {
-    addBox(1.2, 0.04, 2.4, ceilLightMat, lx, 4.08, lz, false, false, false);
+    batcher.addBox(1.3, 0.05, 2.5, trofferBezelMat, lx, 4.09, lz, { cast: false, recv: false });
+    batcher.addBox(1.2, 0.04, 2.4, ceilLightMat, lx, 4.075, lz, { cast: false, recv: false });
   }
 
   addBox(5.2, 4.2, 0.2, wMat, 0, 2.1, 11.2, true);
@@ -75,9 +87,14 @@ export function buildHospitalScene(ctx: SceneContext): SceneInitResult {
   addBox(0.22, 4.2, 12.8, wMat, -2.0, 2.1, -5.2, true);
   addBox(0.22, 4.2, 15.8, wMat, 3.0, 2.1, -6.7, true);
   const pilasterMat = createMaterial({ color: 0xd5dfe0 });
+  const guardMetalMat = createMaterial({ color: 0x9aa9b0, metalness: 0.72, roughness: 0.26 });
   for (const pz of [-2.0, -6.2, -10.2]) {
-    addBox(0.36, 4.2, 0.45, pilasterMat, -1.96, 2.1, pz, false);
-    addBox(0.36, 4.2, 0.45, pilasterMat, 3.04, 2.1, pz, false);
+    batcher.addBox(0.36, 4.2, 0.45, pilasterMat, -1.96, 2.1, pz, { cast: false });
+    batcher.addBox(0.4, 0.14, 0.49, pilasterMat, -1.96, 4.04, pz, { cast: false });
+    batcher.addBox(0.38, 0.9, 0.47, guardMetalMat, -1.96, 0.45, pz, { cast: false });
+    batcher.addBox(0.36, 4.2, 0.45, pilasterMat, 3.04, 2.1, pz, { cast: false });
+    batcher.addBox(0.4, 0.14, 0.49, pilasterMat, 3.04, 4.04, pz, { cast: false });
+    batcher.addBox(0.38, 0.9, 0.47, guardMetalMat, 3.04, 0.45, pz, { cast: false });
   }
   addBox(4.6, 4.2, 0.2, wMat, -4.7, 2.1, 4.6, true);
   addBox(3.6, 4.2, 0.2, wMat, 4.7, 2.1, 4.6, true);
@@ -86,23 +103,23 @@ export function buildHospitalScene(ctx: SceneContext): SceneInitResult {
   addBox(5.2, 4.2, 0.2, wMat, -4.5, 2.1, -11.5, true);
   addBox(3.4, 4.2, 0.2, wMat, 4.7, 2.1, -14.5, true);
 
-  const baseMat = createMaterial({ color: 0x4f6870, roughness: 0.62 });
-  addBox(0.06, 0.14, 15.6, crashRailMat, -6.88, 0.98, -3.5, false);
-  addBox(0.06, 0.14, 18.6, crashRailMat, 6.28, 0.98, -5.0, false);
-  addBox(0.06, 0.14, 6.4, crashRailMat, -2.38, 0.98, 7.8, false);
-  addBox(0.06, 0.14, 6.4, crashRailMat, 2.38, 0.98, 7.8, false);
-  addBox(5.2, 0.14, 0.06, crashRailMat, 0.5, 0.98, 1.23, false);
+  const baseMat = createMaterial({ color: 0x4f6870, roughness: 0.6 });
+  batcher.addBox(0.06, 0.14, 15.6, crashRailMat, -6.88, 0.98, -3.5, { cast: false });
+  batcher.addBox(0.06, 0.14, 18.6, crashRailMat, 6.28, 0.98, -5.0, { cast: false });
+  batcher.addBox(0.06, 0.14, 6.4, crashRailMat, -2.38, 0.98, 7.8, { cast: false });
+  batcher.addBox(0.06, 0.14, 6.4, crashRailMat, 2.38, 0.98, 7.8, { cast: false });
+  batcher.addBox(5.2, 0.14, 0.06, crashRailMat, 0.5, 0.98, 1.23, { cast: false });
 
-  addBox(0.06, 0.16, 15.8, baseMat, -6.88, 0.08, -3.5, false);
-  addBox(0.06, 0.16, 18.8, baseMat, 6.28, 0.08, -5.0, false);
-  addBox(0.06, 0.16, 6.6, baseMat, -2.38, 0.08, 7.8, false);
-  addBox(0.06, 0.16, 6.6, baseMat, 2.38, 0.08, 7.8, false);
-  addBox(5.26, 0.16, 0.06, baseMat, 0.5, 0.08, 1.23, false);
-  addBox(0.28, 4.2, 0.28, createMaterial({ color: 0xd0dbdc, roughness: 0.78 }), -2.04, 2.1, 1.1, false);
-  addBox(0.28, 4.2, 0.28, createMaterial({ color: 0xd0dbdc, roughness: 0.78 }), 3.04, 2.1, 1.1, false);
+  batcher.addBox(0.06, 0.16, 15.8, baseMat, -6.88, 0.08, -3.5, { cast: false });
+  batcher.addBox(0.06, 0.16, 18.8, baseMat, 6.28, 0.08, -5.0, { cast: false });
+  batcher.addBox(0.06, 0.16, 6.6, baseMat, -2.38, 0.08, 7.8, { cast: false });
+  batcher.addBox(0.06, 0.16, 6.6, baseMat, 2.38, 0.08, 7.8, { cast: false });
+  batcher.addBox(5.26, 0.16, 0.06, baseMat, 0.5, 0.08, 1.23, { cast: false });
+  batcher.addBox(0.28, 4.2, 0.28, createMaterial({ color: 0xd0dbdc, roughness: 0.78 }), -2.04, 2.1, 1.1, { cast: false });
+  batcher.addBox(0.28, 4.2, 0.28, createMaterial({ color: 0xd0dbdc, roughness: 0.78 }), 3.04, 2.1, 1.1, { cast: false });
 
-  addBox(0.14, 0.24, 0.1, createMaterial({ color: 0xf4f6f6 }), -2.35, 1.25, 4.2, false);
-  addBox(0.08, 0.08, 0.06, createMaterial({ color: 0x7cb8cf, transparent: true, opacity: 0.7 }), -2.32, 1.15, 4.2, false);
+  batcher.addBox(0.14, 0.24, 0.1, createMaterial({ color: 0xf4f6f6 }), -2.35, 1.25, 4.2, { cast: false });
+  batcher.addBox(0.08, 0.08, 0.06, createMaterial({ color: 0x7cb8cf, transparent: true, opacity: 0.7 }), -2.32, 1.15, 4.2, { cast: false });
 
   addDoubleSign(
     2.4,
@@ -134,13 +151,13 @@ export function buildHospitalScene(ctx: SceneContext): SceneInitResult {
     polygonOffsetUnits: -2,
   });
 
-  addBox(0.26, 0.012, 7.34, lineMatB, -0.45, 0.015, 6.8, false);
-  addBox(0.26, 0.012, 7.87, lineMatG, 0.0, 0.015, 6.665, false);
-  addBox(0.26, 0.012, 7.6, lineMatO, 0.45, 0.015, 6.8, false);
-  addBox(4.31, 0.012, 0.26, lineMatB, -2.475, 0.015, 3.0, false);
-  addBox(0.26, 0.012, 11.87, lineMatB, -4.5, 0.015, -3.065, false);
-  addBox(4.96, 0.012, 0.26, lineMatG, 2.35, 0.015, 2.6, false);
-  addBox(0.26, 0.012, 16.41, lineMatG, 4.7, 0.015, -5.735, false);
+  batcher.addBox(0.26, 0.012, 7.34, lineMatB, -0.45, 0.015, 6.8, { cast: false });
+  batcher.addBox(0.26, 0.012, 7.87, lineMatG, 0.0, 0.015, 6.665, { cast: false });
+  batcher.addBox(0.26, 0.012, 7.6, lineMatO, 0.45, 0.015, 6.8, { cast: false });
+  batcher.addBox(4.31, 0.012, 0.26, lineMatB, -2.475, 0.015, 3.0, { cast: false });
+  batcher.addBox(0.26, 0.012, 11.87, lineMatB, -4.5, 0.015, -3.065, { cast: false });
+  batcher.addBox(4.96, 0.012, 0.26, lineMatG, 2.35, 0.015, 2.6, { cast: false });
+  batcher.addBox(0.26, 0.012, 16.41, lineMatG, 4.7, 0.015, -5.735, { cast: false });
   addSign(
     2.2,
     0.9,
@@ -166,24 +183,36 @@ export function buildHospitalScene(ctx: SceneContext): SceneInitResult {
     -Math.PI / 2;
 
   const doorFrameMat = createMaterial({ color: 0xbcc7ca, metalness: 0.45, roughness: 0.42 });
-  const brushedSteelMat = createMaterial({ color: 0x9aa9b0, metalness: 0.72, roughness: 0.28 });
+  const brushedSteelMat = createMaterial({ color: 0x9aa9b0, metalness: 0.74, roughness: 0.26 });
   const doorBodyMat = createMaterial({ color: 0x6f858d, metalness: 0.38, roughness: 0.46 });
   const rubberSealMat = createMaterial({ color: 0x202529, roughness: 0.9, metalness: 0.05 });
-  const leadGlassMat = createMaterial({
-    color: 0x7cb0ba,
-    transparent: true,
-    opacity: 0.36,
-    roughness: 0.12,
-    metalness: 0.18,
-  });
+  const leadGlassMat = track(
+    new T.MeshPhysicalMaterial({
+      color: 0x7cb0ba,
+      transparent: true,
+      opacity: 0.38,
+      roughness: 0.08,
+      clearcoat: 1.0,
+      ior: 1.5,
+    }),
+  );
 
   addBox(1.2, 4.2, 0.56, doorFrameMat, -6.3, 2.1, -3.5, true);
   addBox(1.2, 4.2, 0.56, doorFrameMat, -2.7, 2.1, -3.5, true);
   addBox(3.4, 0.85, 0.56, doorFrameMat, -4.5, 3.78, -3.5, true);
-  addBox(2.45, 0.025, 0.62, brushedSteelMat, -4.5, 0.014, -3.5, false);
+  batcher.addBox(2.45, 0.025, 0.62, brushedSteelMat, -4.5, 0.014, -3.5, { cast: false });
 
-  addBox(4.85, 0.16, 0.22, brushedSteelMat, -3.6, 3.44, -3.18, false);
-  addBox(4.85, 0.05, 0.06, rubberSealMat, -3.6, 3.36, -3.12, false);
+  batcher.addBox(4.85, 0.16, 0.22, brushedSteelMat, -3.6, 3.44, -3.18, { cast: false });
+  batcher.addBox(4.85, 0.05, 0.06, rubberSealMat, -3.6, 3.36, -3.12, { cast: false });
+  batcher.add({
+    geo: new T.CylinderGeometry(0.036, 0.036, 2.4, 10),
+    mat: brushedSteelMat,
+    x: -4.5,
+    y: 3.55,
+    z: -3.16,
+    rz: Math.PI / 2,
+    cast: false,
+  });
 
   const doorGroup = new T.Group();
   doorGroup.position.set(-4.5, 0, -3.5);
@@ -266,15 +295,17 @@ export function buildHospitalScene(ctx: SceneContext): SceneInitResult {
     emissive: 0x266e46,
     emissiveIntensity: 0.5,
   });
-  addBox(0.32, 0.46, 0.08, createMaterial({ color: 0xdfe4e5 }), -2.35, 1.35, -3.2, false);
-  addBox(0.16, 0.16, 0.04, btnMat, -2.35, 1.35, -3.15, false);
-  addBox(0.32, 0.46, 0.08, createMaterial({ color: 0xdfe4e5 }), -2.35, 1.35, -3.8, false);
-  addBox(0.16, 0.16, 0.04, btnMat, -2.35, 1.35, -3.85, false);
+  batcher.addBox(0.32, 0.46, 0.08, createMaterial({ color: 0xdfe4e5 }), -2.35, 1.35, -3.2, { cast: false });
+  batcher.addBox(0.16, 0.16, 0.04, btnMat, -2.35, 1.35, -3.15, { cast: false });
+  batcher.addBox(0.32, 0.46, 0.08, createMaterial({ color: 0xdfe4e5 }), -2.35, 1.35, -3.8, { cast: false });
+  batcher.addBox(0.16, 0.16, 0.04, btnMat, -2.35, 1.35, -3.85, { cast: false });
 
   addBox(0.55, 1.0, 1.1, createMaterial({ color: 0xc8cfd1, metalness: 0.5 }), -6.4, 0.5, -7.2, true);
-  addBox(0.58, 0.04, 1.14, brushedSteelMat, -6.4, 1.02, -7.2, false);
+  batcher.addBox(0.58, 0.04, 1.14, brushedSteelMat, -6.4, 1.02, -7.2, { cast: false });
+  addContactShadow(ctx, -6.4, 0, -7.2, 0.85, 1.35, 0.35);
   addCylinder(0.11, 0.11, 0.92, 10, createMaterial({ color: 0x386694 }), -6.58, 0.46, -6.15);
   addCylinder(0.04, 0.04, 0.12, 8, brushedSteelMat, -6.58, 0.96, -6.15);
+  addContactShadow(ctx, -6.58, 0, -6.15, 0.48, 0.48, 0.3);
   buildParkBench(ctx, -2.9, 0, -7.6, -Math.PI / 2, true);
 
   const deskGroup = new T.Group();
@@ -283,19 +314,22 @@ export function buildHospitalScene(ctx: SceneContext): SceneInitResult {
 
   const deskTopMat = createMaterial({
     map: tex.wood('#3a3e44', '#2b2e33', 'hosp_desk'),
-    roughness: 0.58,
-    metalness: 0.1,
+    normalMap: tex.woodNormal('hosp_desk_n', 1.2),
+    roughness: 0.54,
+    metalness: 0.12,
   });
-  const blackSteelMat = createMaterial({ color: 0x1a1d22, metalness: 0.45, roughness: 0.42 });
-  const pcChassisMat = createMaterial({ color: 0x13161a, metalness: 0.38, roughness: 0.44 });
+  const blackSteelMat = createMaterial({ color: 0x1a1d22, metalness: 0.5, roughness: 0.4 });
+  const pcChassisMat = createMaterial({ color: 0x13161a, metalness: 0.4, roughness: 0.42 });
   const pcMatteBlack = createMaterial({ color: 0x1e2228, metalness: 0.2, roughness: 0.68 });
-  const pcGlassMat = createMaterial({
-    color: 0x1e2832,
-    transparent: true,
-    opacity: 0.48,
-    roughness: 0.08,
-    metalness: 0.25,
-  });
+  const pcGlassMat = track(
+    new T.MeshPhysicalMaterial({
+      color: 0x1e2832,
+      transparent: true,
+      opacity: 0.48,
+      roughness: 0.06,
+      clearcoat: 1.0,
+    }),
+  );
   const cyanLedMat = createMaterial({
     color: 0x8ef2ea,
     emissive: 0x3ec8be,
@@ -320,7 +354,10 @@ export function buildHospitalScene(ctx: SceneContext): SceneInitResult {
     mkMesh(new T.CylinderGeometry(0.038, 0.038, 0.095, 10), createMaterial({ color: 0x332b42 }), -0.68, 0.825, 0.15, false, false),
     mkMesh(new T.BoxGeometry(0.03, 0.22, 0.03), blackSteelMat, -0.68, 0.89, -0.18, false, false),
     mkMesh(new T.TorusGeometry(0.075, 0.018, 6, 16, Math.PI), blackSteelMat, -0.68, 1.0, -0.18, false, false),
+    mkMesh(new T.CylinderGeometry(0.036, 0.036, 0.024, 10), blackSteelMat, -0.74, 0.99, -0.18, false, false),
+    mkMesh(new T.CylinderGeometry(0.036, 0.036, 0.024, 10), blackSteelMat, -0.62, 0.99, -0.18, false, false),
   );
+  addContactShadow(ctx, -4.5, 0, -10.58, 2.05, 1.15, 0.45);
 
   const towerX = 0.58;
   const towerZ = -0.05;
@@ -450,7 +487,7 @@ export function buildHospitalScene(ctx: SceneContext): SceneInitResult {
     mkMesh(new T.BoxGeometry(0.012, 0.008, 0.022), brushedSteelMat, monX + 0.24, 0.816, 0.12),
   );
 
-  const pcGlow = new T.PointLight(0x9c82e8, 0.68, 4.8);
+  const pcGlow = new T.PointLight(0x9c82e8, 0.72, 4.8);
   pcGlow.position.set(-4.64, 1.32, -10.25);
   scene.add(pcGlow);
 
@@ -468,6 +505,7 @@ export function buildHospitalScene(ctx: SceneContext): SceneInitResult {
     mkMesh(new T.BoxGeometry(0.05, 0.2, 0.3), blackSteelMat, -0.25, 0.58, 0.02),
     mkMesh(new T.BoxGeometry(0.05, 0.2, 0.3), blackSteelMat, 0.25, 0.58, 0.02),
   );
+  addContactShadow(ctx, -4.62, 0, -9.62, 0.72, 0.72, 0.36);
 
   colliders.push({
     minX: -5.42,
@@ -479,18 +517,15 @@ export function buildHospitalScene(ctx: SceneContext): SceneInitResult {
     active: true,
   });
 
-  addBox(2.42, 3.16, 0.22, doorFrameMat, 4.7, 1.58, -14.34, false);
-  addBox(
-    2.2,
-    3.0,
-    0.14,
-    createMaterial({ color: 0x99bdcc, transparent: true, opacity: 0.45 }),
-    4.7,
-    1.5,
-    -14.3,
-    true,
-  );
-  addBox(0.24, 0.05, 0.08, brushedSteelMat, 3.9, 1.25, -14.2, false);
+  addBox(2.2, 3.0, 0.14, createMaterial({ visible: false }), 4.7, 1.5, -14.3, true);
+  buildDoorAssembly(ctx, 4.7, 0, -14.3, 0, {
+    w: 2.2,
+    h: 3.0,
+    doorHex: 0x7c9ca9,
+    frameHex: 0xbcc7ca,
+    glassWindow: true,
+    pushBar: true,
+  });
   addSign(
     2.0,
     0.85,
@@ -499,6 +534,8 @@ export function buildHospitalScene(ctx: SceneContext): SceneInitResult {
     3.24,
     -14.22,
   );
+
+  batcher.flush();
 
   let doorOpen = false;
   const hospDoorInter = addInteract(

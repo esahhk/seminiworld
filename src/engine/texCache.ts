@@ -20,6 +20,9 @@ export interface TexCache {
   brickNormal: (key?: string, strength?: number) => THREE.CanvasTexture;
   asphaltNormal: (key?: string, strength?: number) => THREE.CanvasTexture;
   corrugatedNormal: (key?: string, strength?: number) => THREE.CanvasTexture;
+  woodNormal: (key?: string, strength?: number) => THREE.CanvasTexture;
+  tileNormal: (n?: number, key?: string, strength?: number) => THREE.CanvasTexture;
+  rockNormal: (key?: string, strength?: number) => THREE.CanvasTexture;
   radialShadow: (key?: string) => THREE.CanvasTexture;
   concrete: (base?: string, wear?: number, key?: string) => THREE.CanvasTexture;
   tiles: (
@@ -261,6 +264,59 @@ export function createTexCache(maxAnisotropy = 1): TexCache {
     );
   }
 
+  function woodNormal(key = 'wood_n', strength = 2.1) {
+    return normalFromHeight(
+      'wood_' + key,
+      256,
+      256,
+      (x, y, _w, h) => {
+        const plank = y % (h / 4) < 2.2 ? -0.6 : 0;
+        const grain = Math.sin(y * 0.42 + Math.sin(x * 0.05) * 2.2) * 0.24;
+        const fine = hash2D(x >> 1, y, 509) * 0.14;
+        return plank + grain + fine;
+      },
+      strength,
+    );
+  }
+
+  function tileNormal(n = 4, key = 'tile_n', strength = 2.4) {
+    return normalFromHeight(
+      'tile_' + key + '_' + n,
+      256,
+      256,
+      (x, y, w, h) => {
+        const sx = w / n;
+        const sy = h / n;
+        const rx = x % sx;
+        const ry = y % sy;
+        const edge = Math.min(rx, sx - rx, ry, sy - ry);
+        if (edge < 2.2) {
+          return -0.55;
+        }
+        if (edge < 5.0) {
+          return (edge - 2.2) / 2.8 * 0.35;
+        }
+        return 0.35 + hash2D(x >> 1, y >> 1, 823) * 0.08;
+      },
+      strength,
+    );
+  }
+
+  function rockNormal(key = 'rock_n', strength = 3.2) {
+    return normalFromHeight(
+      'rock_' + key,
+      256,
+      256,
+      (x, y) => {
+        const n1 = hash2D(x >> 3, y >> 3, 193) * 0.55;
+        const n2 = hash2D(x >> 1, y >> 1, 439) * 0.3;
+        const strata = Math.sin(y * 0.11 + Math.sin(x * 0.06) * 2.6) * 0.25;
+        return n1 + n2 + strata;
+      },
+      strength,
+    );
+  }
+
   function radialShadow(key = 'rad_sh') {
     const t = get(key, 256, 256, (g, w, h) => {
       g.clearRect(0, 0, w, h);
@@ -277,37 +333,50 @@ export function createTexCache(maxAnisotropy = 1): TexCache {
   }
 
   function concrete(base = '#8a8b88', wear = 0.14, key = 'conc') {
-    return get(key + base, 256, 256, (g, w, h) => {
+    return get(key + base, 512, 512, (g, w, h) => {
       const [br, bg, bb] = parseHexRgb(base);
-      fillPixelNoise(g, w, h, br, bg, bb, Math.round(wear * 115), 4019);
-      for (let i = 0; i < 18; i++) {
-        const rx = (i * 73) % w;
-        const ry = (i * 137) % h;
-        const r = 18 + (i % 5) * 8;
-        const gr = g.createRadialGradient(rx, ry, 2, rx, ry, r);
-        const shade = i % 2 === 0 ? '195,198,200' : '22,24,26';
-        gr.addColorStop(0, `rgba(${shade},${wear * 0.16})`);
+      fillPixelNoise(g, w, h, br, bg, bb, Math.round(wear * 110), 4019);
+      for (let i = 0; i < 32; i++) {
+        const rx = (i * 113) % w;
+        const ry = (i * 179) % h;
+        const r = 24 + (i % 6) * 14;
+        const gr = g.createRadialGradient(rx, ry, 3, rx, ry, r);
+        const shade = i % 2 === 0 ? '210,214,218' : '18,20,24';
+        gr.addColorStop(0, `rgba(${shade},${wear * 0.19})`);
         gr.addColorStop(1, 'rgba(0,0,0,0)');
         g.fillStyle = gr;
         g.fillRect(rx - r, ry - r, r * 2, r * 2);
       }
-      g.strokeStyle = 'rgba(20,20,18,0.06)';
-      g.lineWidth = 1;
-      for (let i = 0; i < 5; i++) {
+      g.strokeStyle = 'rgba(20,20,18,0.08)';
+      g.lineWidth = 1.4;
+      for (let i = 0; i < 7; i++) {
         g.beginPath();
-        let x = (i * 53) % w;
-        let y = (i * 89) % h;
+        let x = (i * 83) % w;
+        let y = (i * 131) % h;
         g.moveTo(x, y);
-        for (let s = 0; s < 4; s++) {
-          x += (((i + s) % 3) - 1) * 28 + 12;
-          y += (((i * 2 + s) % 3) - 1) * 24 + 8;
+        for (let s = 0; s < 5; s++) {
+          x += (((i + s) % 3) - 1) * 34 + 14;
+          y += (((i * 2 + s) % 3) - 1) * 28 + 10;
           g.lineTo(x, y);
         }
         g.stroke();
       }
-      g.strokeStyle = 'rgba(0,0,0,0.055)';
+      g.strokeStyle = 'rgba(0,0,0,0.09)';
       g.lineWidth = 2;
       g.strokeRect(0, 0, w, h);
+      g.beginPath();
+      g.moveTo(w / 2, 0);
+      g.lineTo(w / 2, h);
+      g.moveTo(0, h / 2);
+      g.lineTo(w, h / 2);
+      g.stroke();
+      g.strokeStyle = 'rgba(255,255,255,0.05)';
+      g.beginPath();
+      g.moveTo(w / 2 + 2, 0);
+      g.lineTo(w / 2 + 2, h);
+      g.moveTo(0, h / 2 + 2);
+      g.lineTo(w, h / 2 + 2);
+      g.stroke();
     });
   }
 
@@ -318,20 +387,28 @@ export function createTexCache(maxAnisotropy = 1): TexCache {
     n = 4,
     key = 'tile',
   ) {
-    return get(key + c1 + n, 256, 256, (g, w, h) => {
+    return get(key + c1 + n, 512, 512, (g, w, h) => {
       const s = w / n;
       for (let y = 0; y < n; y++) {
         for (let x = 0; x < n; x++) {
           g.fillStyle = (x + y) % 2 ? c1 : c2;
           g.fillRect(x * s, y * s, s, s);
-          g.fillStyle = 'rgba(255,255,255,0.08)';
-          g.fillRect(x * s + 2, y * s + 2, s - 4, 2);
-          g.fillStyle = 'rgba(0,0,0,0.05)';
-          g.fillRect(x * s + 2, (y + 1) * s - 4, s - 4, 2);
+          g.fillStyle = 'rgba(255,255,255,0.12)';
+          g.fillRect(x * s + 3, y * s + 3, s - 6, 3);
+          g.fillRect(x * s + 3, y * s + 3, 3, s - 6);
+          g.fillStyle = 'rgba(0,0,0,0.08)';
+          g.fillRect(x * s + 3, (y + 1) * s - 6, s - 6, 3);
+          g.fillRect((x + 1) * s - 6, y * s + 3, 3, s - 6);
+          for (let sp = 0; sp < 14; sp++) {
+            const sx = x * s + 8 + ((sp * 37 + x * 19) % Math.max(8, Math.floor(s - 16)));
+            const sy = y * s + 8 + ((sp * 53 + y * 29) % Math.max(8, Math.floor(s - 16)));
+            g.fillStyle = sp % 2 === 0 ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.05)';
+            g.fillRect(sx, sy, 2.5, 2.5);
+          }
         }
       }
       g.strokeStyle = line;
-      g.lineWidth = 2;
+      g.lineWidth = 3;
       for (let i = 0; i <= n; i++) {
         g.beginPath();
         g.moveTo(i * s, 0);
@@ -346,33 +423,41 @@ export function createTexCache(maxAnisotropy = 1): TexCache {
   }
 
   function wood(base = '#8c6844', dark = '#66482b', key = 'wood') {
-    return get(key + base, 256, 256, (g, w, h) => {
+    return get(key + base, 512, 512, (g, w, h) => {
       g.fillStyle = base;
       g.fillRect(0, 0, w, h);
+      const planks = 4;
+      const ph = h / planks;
+      for (let p = 0; p < planks; p++) {
+        g.fillStyle = p % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.045)';
+        g.fillRect(0, p * ph, w, ph);
+      }
       g.strokeStyle = dark;
-      for (let i = 0; i < 64; i++) {
-        g.globalAlpha = 0.14 + (i % 5) * 0.045;
-        g.lineWidth = 1 + (i % 3) * 0.8;
-        const y = (i / 64) * h;
+      for (let i = 0; i < 96; i++) {
+        g.globalAlpha = 0.12 + (i % 5) * 0.04;
+        g.lineWidth = 1 + (i % 3) * 0.85;
+        const y = (i / 96) * h;
         g.beginPath();
         g.moveTo(0, y);
         g.bezierCurveTo(
           w * 0.3,
-          y + ((i % 7) - 3) * 3.5,
+          y + ((i % 7) - 3) * 4.2,
           w * 0.7,
-          y - ((i % 5) - 2) * 3.5,
+          y - ((i % 5) - 2) * 4.2,
           w,
-          y + ((i % 3) - 1) * 3,
+          y + ((i % 3) - 1) * 3.5,
         );
         g.stroke();
       }
-      g.globalAlpha = 0.24;
-      g.lineWidth = 2;
-      for (let p = 1; p < 4; p++) {
+      g.globalAlpha = 0.36;
+      g.lineWidth = 2.5;
+      for (let p = 1; p < planks; p++) {
         g.beginPath();
-        g.moveTo(0, (h / 4) * p);
-        g.lineTo(w, (h / 4) * p);
+        g.moveTo(0, ph * p);
+        g.lineTo(w, ph * p);
         g.stroke();
+        g.fillStyle = 'rgba(255,255,255,0.12)';
+        g.fillRect(0, ph * p + 2, w, 1.5);
       }
       g.globalAlpha = 1;
     });
@@ -501,36 +586,37 @@ export function createTexCache(maxAnisotropy = 1): TexCache {
   }
 
   function lava() {
-    return get('lava', 256, 256, (g, w, h) => {
-      g.fillStyle = '#241514';
-      g.fillRect(0, 0, w, h);
-      g.strokeStyle = '#d94e1f';
-      g.lineWidth = 4;
-      for (let i = 0; i < 18; i++) {
+    return get('lava_v2', 512, 512, (g, w, h) => {
+      fillPixelNoise(g, w, h, 34, 20, 18, 22, 6611);
+      g.fillStyle = 'rgba(20, 10, 10, 0.52)';
+      for (let i = 0; i < 24; i++) {
+        const cx = (i * 89) % w;
+        const cy = (i * 137) % h;
         g.beginPath();
-        let x = (i * 47) % w;
-        let y = (i * 83) % h;
-        g.moveTo(x, y);
-        for (let s = 0; s < 4; s++) {
-          x += (((i + s) % 3) - 1) * 42 + 12;
-          y += (((i * 2 + s) % 3) - 1) * 42 + 8;
-          g.lineTo(x, y);
-        }
-        g.stroke();
+        g.ellipse(cx, cy, 32 + (i % 4) * 12, 20 + (i % 3) * 10, i * 0.5, 0, Math.PI * 2);
+        g.fill();
       }
-      g.strokeStyle = '#ffaa3b';
-      g.lineWidth = 2;
-      for (let i = 0; i < 12; i++) {
-        g.beginPath();
-        let x = (i * 61) % w;
-        let y = (i * 97) % h;
-        g.moveTo(x, y);
-        for (let s = 0; s < 3; s++) {
-          x += (((i + s) % 3) - 1) * 32;
-          y += (((i + s * 2) % 3) - 1) * 32;
-          g.lineTo(x, y);
+      g.lineCap = 'round';
+      g.lineJoin = 'round';
+      for (const [col, lw] of [
+        ['rgba(215, 58, 18, 0.45)', 16],
+        ['rgba(242, 102, 26, 0.85)', 7],
+        ['#ffd35a', 2.5],
+      ] as [string, number][]) {
+        g.strokeStyle = col;
+        g.lineWidth = lw;
+        for (let i = 0; i < 20; i++) {
+          g.beginPath();
+          let x = (i * 67) % w;
+          let y = (i * 109) % h;
+          g.moveTo(x, y);
+          for (let s = 0; s < 5; s++) {
+            x += (((i + s) % 3) - 1) * 52 + 16;
+            y += (((i * 2 + s) % 3) - 1) * 48 + 12;
+            g.lineTo(x, y);
+          }
+          g.stroke();
         }
-        g.stroke();
       }
     });
   }
@@ -765,22 +851,34 @@ export function createTexCache(maxAnisotropy = 1): TexCache {
       g.fillText('EXPRESS DIVISION  ·  UNIT 08', w / 2, h * 0.725);
       g.fillStyle = '#53606d';
       g.font = 'bold 28px monospace';
-      g.fillText('HEAVY LOGISTICS · MICRO-CITY HUB', w / 2, h * 0.875);
+      g.fillText('HEAVY LOGISTICS · CITY EXPRESS', w / 2, h * 0.875);
     });
   }
 
   function waterSurface() {
-    return get('water_surf', 256, 256, (g, w, h) => {
-      g.fillStyle = '#2f8ea8';
+    return get('water_surf_v2', 512, 512, (g, w, h) => {
+      const bg = g.createLinearGradient(0, 0, w, h);
+      bg.addColorStop(0, '#27849e');
+      bg.addColorStop(0.5, '#3499b4');
+      bg.addColorStop(1, '#267d96');
+      g.fillStyle = bg;
       g.fillRect(0, 0, w, h);
-      g.strokeStyle = 'rgba(210, 248, 255, 0.28)';
-      g.lineWidth = 2;
-      for (let i = 0; i < 28; i++) {
+      for (let i = 0; i < 42; i++) {
+        const cx = (i * 83) % w;
+        const cy = (i * 127) % h;
+        const rx = 24 + (i % 5) * 14;
+        const ry = 10 + (i % 4) * 6;
+        g.strokeStyle = i % 2 === 0 ? 'rgba(218, 250, 255, 0.32)' : 'rgba(130, 224, 244, 0.24)';
+        g.lineWidth = 2.2;
         g.beginPath();
-        const cx = (i * 53) % w;
-        const cy = (i * 89) % h;
-        g.ellipse(cx, cy, 16 + (i % 4) * 8, 6 + (i % 3) * 4, 0.2, 0, Math.PI * 2);
+        g.ellipse(cx, cy, rx, ry, (i % 6) * 0.25, 0, Math.PI * 2);
         g.stroke();
+      }
+      g.fillStyle = 'rgba(245, 255, 255, 0.2)';
+      for (let i = 0; i < 65; i++) {
+        g.beginPath();
+        g.arc((i * 71) % w, (i * 113) % h, 1.5 + (i % 3), 0, Math.PI * 2);
+        g.fill();
       }
     });
   }
@@ -798,6 +896,9 @@ export function createTexCache(maxAnisotropy = 1): TexCache {
     brickNormal,
     asphaltNormal,
     corrugatedNormal,
+    woodNormal,
+    tileNormal,
+    rockNormal,
     radialShadow,
     concrete,
     tiles,

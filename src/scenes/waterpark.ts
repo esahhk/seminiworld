@@ -1,6 +1,7 @@
+import * as THREE from 'three/webgpu';
 import type { SceneContext } from './sceneContext';
 import type { SceneInitResult } from '../types/game';
-import { addInstancedMeshes } from '../engine/propKit';
+import { addContactShadow, addInstancedMeshes, createBatcher } from '../engine/propKit';
 import type { InstanceTransform } from '../engine/propKit';
 
 export function buildWaterparkScene(ctx: SceneContext): SceneInitResult {
@@ -31,46 +32,82 @@ export function buildWaterparkScene(ctx: SceneContext): SceneInitResult {
   } = ctx;
 
   scene.background = new T.Color(0xc2e6ec);
-  scene.fog = new T.Fog(0xc2e6ec, 24, 72);
-  scene.add(new T.HemisphereLight(0xeefdff, 0x649ea8, 1.05));
-  const poolLight = new T.PointLight(0x66e3f2, 1.1, 22);
+  scene.fog = new T.Fog(0xc2e6ec, 24, 74);
+  scene.add(new T.HemisphereLight(0xf0feff, 0x629aa4, 1.08));
+  const poolLight = new T.PointLight(0x66e3f2, 1.2, 22);
   poolLight.position.set(0, 3.5, -4);
   scene.add(poolLight);
-  const upperLight = new T.PointLight(0xfff4e0, 0.95, 24);
+  const upperLight = new T.PointLight(0xfff4e0, 1.0, 24);
   upperLight.position.set(2, 9.4, 6);
   scene.add(upperLight);
+  const sun = new T.DirectionalLight(0xfff9ec, 0.9);
+  sun.position.set(10, 18, -8);
+  sun.castShadow = true;
+  scene.add(sun);
 
-  const bump = tex.bumpNoise('wp_b', 16);
+  const floorTex = tex.tiles('#d8ecee', '#c6e2e6', '#9ac3c9', 6, 'wp_f');
+  floorTex.repeat.set(4, 4);
+  const floorNrm = tex.tileNormal(6, 'wp_fn', 1.3);
+  floorNrm.repeat.set(4, 4);
   const tileMat = createMaterial({
-    map: tex.tiles('#d8ecee', '#c6e2e6', '#9ac3c9', 6, 'wp_f'),
-    bumpMap: bump,
-    bumpScale: 0.004,
-    roughness: 0.24,
+    map: floorTex,
+    normalMap: floorNrm,
+    roughness: 0.22,
+    metalness: 0.06,
   });
   addBox(26, 0.2, 24, tileMat, 0, -0.1, 0, true, false, true);
-  addBox(26, 0.3, 24, createMaterial({ color: 0xebf4f5 }), 0, 11.5, 0, false);
+  addBox(26, 0.3, 24, createMaterial({ color: 0xe6f2f4 }), 0, 11.5, 0, false);
 
+  const batcher = createBatcher(ctx);
+  const archMat = createMaterial({ color: 0xc2dde2, metalness: 0.35, roughness: 0.42 });
+  const skylightMat = createMaterial({ color: 0xf4fdff, emissive: 0xd4f6fc, emissiveIntensity: 0.68 });
   for (const ax of [-8, 0, 8]) {
-    addBox(0.32, 0.45, 23.6, createMaterial({ color: 0xd0e6ea }), ax, 11.15, 0, false);
+    batcher.addBox(0.34, 0.48, 23.6, archMat, ax, 11.15, 0, { cast: false });
+  }
+  for (const az of [-6, 0, 6]) {
+    batcher.addBox(24, 0.3, 0.28, archMat, 0, 11.2, az, { cast: false });
+  }
+  for (const sx of [-4, 4]) {
+    batcher.addBox(2.4, 0.08, 18, skylightMat, sx, 11.32, 0, { cast: false, recv: false });
   }
 
-  const rimMat = createMaterial({ color: 0xe6f2f4, roughness: 0.32 });
-  addBox(12.2, 0.56, 0.3, rimMat, 0, 0.28, -9.85, false, true, true);
-  addBox(12.2, 0.56, 0.3, rimMat, 0, 0.28, -1.15, false, true, true);
-  addBox(0.3, 0.56, 8.9, rimMat, -6.05, 0.28, -5.5, false, true, true);
-  addBox(0.3, 0.56, 8.9, rimMat, 6.05, 0.28, -5.5, false, true, true);
-  addBox(12, 0.24, 8.6, createMaterial({ color: 0x3f8fa6 }), 0, 0.0, -5.5, false);
+  const rimMat = createMaterial({
+    color: 0xeaf5f7,
+    normalMap: tex.tileNormal(4, 'wp_rn', 1.0),
+    roughness: 0.26,
+  });
+  batcher.addBox(12.2, 0.56, 0.3, rimMat, 0, 0.28, -9.85);
+  batcher.addBox(12.2, 0.56, 0.3, rimMat, 0, 0.28, -1.15);
+  batcher.addBox(0.3, 0.56, 8.9, rimMat, -6.05, 0.28, -5.5);
+  batcher.addBox(0.3, 0.56, 8.9, rimMat, 6.05, 0.28, -5.5);
+  addBox(
+    12,
+    0.24,
+    8.6,
+    createMaterial({
+      map: tex.tiles('#3c8ea6', '#337f96', '#286b80', 8, 'pool_mos'),
+      roughness: 0.35,
+    }),
+    0,
+    0.0,
+    -5.5,
+    false,
+  );
+  for (const lz of [-7.5, -5.5, -3.5]) {
+    batcher.addBox(10.8, 0.02, 0.14, createMaterial({ color: 0x1e4e5e }), 0, 0.13, lz, { cast: false });
+  }
 
   const waterTex = tex.waterSurface();
+  waterTex.repeat.set(3, 2);
   const waterMesh = addMesh(
     new T.PlaneGeometry(11.8, 8.4),
     createMaterial({
-      color: 0x4ad5eb,
+      color: 0x52dcf2,
       map: waterTex,
       transparent: true,
-      opacity: 0.72,
-      roughness: 0.1,
-      metalness: 0.18,
+      opacity: 0.7,
+      roughness: 0.08,
+      metalness: 0.22,
     }),
     0,
     0.46,
@@ -80,43 +117,69 @@ export function buildWaterparkScene(ctx: SceneContext): SceneInitResult {
   );
   waterMesh.rotation.x = -Math.PI / 2;
 
-  const hoopStandMat = createMaterial({ color: 0xc8d8de, metalness: 0.65, roughness: 0.28 });
-  addCylinder(0.055, 0.065, 1.02, 10, hoopStandMat, 0, 0.51, -5.5, false);
-  addCylinder(0.24, 0.28, 0.12, 12, hoopStandMat, 0, 0.14, -5.5, false);
-  addMesh(new T.TorusGeometry(0.65, 0.08, 10, 20), createMaterial({ color: 0xf0924b }), 0, 1.65, -5.5);
+  const hoopStandMat = createMaterial({ color: 0xc8d8de, metalness: 0.72, roughness: 0.24 });
+  batcher.add({ geo: new T.CylinderGeometry(0.055, 0.065, 1.02, 10), mat: hoopStandMat, x: 0, y: 0.51, z: -5.5, cast: false });
+  batcher.add({ geo: new T.CylinderGeometry(0.24, 0.28, 0.12, 12), mat: hoopStandMat, x: 0, y: 0.14, z: -5.5, cast: false });
+  addMesh(new T.TorusGeometry(0.65, 0.08, 12, 24), createMaterial({ color: 0xf0924b, roughness: 0.28 }), 0, 1.65, -5.5);
 
   for (const lx of [-5.2, 5.2]) {
-    addBox(0.05, 0.85, 0.32, hoopStandMat, lx, 0.45, -1.25, false);
-    addBox(0.05, 0.85, 0.32, hoopStandMat, lx, 0.45, -1.55, false);
+    batcher.addBox(0.05, 0.92, 0.05, hoopStandMat, lx, 0.46, -1.25, { cast: false });
+    batcher.addBox(0.05, 0.92, 0.05, hoopStandMat, lx, 0.46, -1.55, { cast: false });
+    batcher.addBox(0.05, 0.05, 0.34, hoopStandMat, lx, 0.92, -1.4, { cast: false });
   }
 
   const dolphin = new T.Group();
   dolphin.position.set(-2, 0.3, -5.5);
-  const dolMat = createMaterial({ color: 0x577b96, roughness: 0.25, metalness: 0.15 });
-  const dolBelly = createMaterial({ color: 0xd0e2eb, roughness: 0.3 });
-  const dBody = mkMesh(new T.SphereGeometry(0.38, 16, 12), dolMat, 0, 0, 0);
-  dBody.scale.set(0.82, 0.75, 2.05);
-  const dSnout = mkMesh(new T.ConeGeometry(0.14, 0.46, 12), dolMat, 0, -0.04, 0.85);
-  dSnout.rotation.x = Math.PI / 2;
-  const dFin = mkMesh(new T.BoxGeometry(0.06, 0.36, 0.26), dolMat, 0, 0.28, -0.05);
-  dFin.rotation.x = -0.35;
-  const dPecL = mkMesh(new T.BoxGeometry(0.34, 0.04, 0.18), dolMat, -0.3, -0.1, 0.22);
+  const dolMat = track(
+    new T.MeshPhysicalMaterial({
+      color: 0x577b96,
+      roughness: 0.16,
+      metalness: 0.12,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.12,
+    }),
+  );
+  const dolBelly = createMaterial({ color: 0xd8eaf2, roughness: 0.22 });
+  const dolProfile = [
+    new THREE.Vector2(0.0, -0.95),
+    new THREE.Vector2(0.08, -0.78),
+    new THREE.Vector2(0.22, -0.45),
+    new THREE.Vector2(0.33, -0.05),
+    new THREE.Vector2(0.31, 0.35),
+    new THREE.Vector2(0.22, 0.62),
+    new THREE.Vector2(0.11, 0.78),
+    new THREE.Vector2(0.04, 0.98),
+    new THREE.Vector2(0.0, 1.02),
+  ];
+  const dBodyGeo = track(new T.LatheGeometry(dolProfile, 16));
+  dBodyGeo.rotateX(Math.PI / 2);
+  const dBody = mkMesh(dBodyGeo, dolMat, 0, 0, 0);
+  const dFin = mkMesh(new T.BoxGeometry(0.05, 0.34, 0.26), dolMat, 0, 0.3, -0.08);
+  dFin.rotation.x = -0.38;
+  const dPecL = mkMesh(new T.BoxGeometry(0.36, 0.04, 0.18), dolMat, -0.32, -0.1, 0.22);
   dPecL.rotation.set(0.15, 0.28, 0.35);
-  const dPecR = mkMesh(new T.BoxGeometry(0.34, 0.04, 0.18), dolMat, 0.3, -0.1, 0.22);
+  const dPecR = mkMesh(new T.BoxGeometry(0.36, 0.04, 0.18), dolMat, 0.32, -0.1, 0.22);
   dPecR.rotation.set(0.15, -0.28, -0.35);
-  const dTail = mkMesh(new T.BoxGeometry(0.68, 0.06, 0.28), dolMat, 0, 0.04, -0.92);
-  dTail.rotation.x = 0.22;
-  const dUnderside = mkMesh(new T.SphereGeometry(0.28, 12, 10), dolBelly, 0, -0.1, 0.05);
-  dUnderside.scale.set(0.76, 0.55, 1.6);
-  dolphin.add(dBody, dSnout, dFin, dPecL, dPecR, dTail, dUnderside);
+  const dTail = mkMesh(new T.BoxGeometry(0.68, 0.05, 0.26), dolMat, 0, 0.02, -0.92);
+  dTail.rotation.x = 0.18;
+  const dUnderside = mkMesh(new T.SphereGeometry(0.24, 12, 10), dolBelly, 0, -0.11, 0.08);
+  dUnderside.scale.set(0.76, 0.52, 1.55);
+  dolphin.add(dBody, dFin, dPecL, dPecR, dTail, dUnderside);
   scene.add(dolphin);
 
   function addParasolAndChair(cx: number, yBase: number, cz: number, colHex: number) {
-    addCylinder(0.16, 0.2, 0.06, 10, hoopStandMat, cx, yBase + 0.03, cz);
-    addCylinder(0.04, 0.04, 2.25, 8, createMaterial({ color: 0xf7f5f0 }), cx, yBase + 1.15, cz);
-    addCylinder(0.12, 1.05, 0.42, 12, createMaterial({ color: colHex, roughness: 0.55 }), cx, yBase + 2.38, cz);
-    addBox(0.62, 0.12, 1.45, createMaterial({ color: 0xf7f5f0, roughness: 0.75 }), cx + 0.75, yBase + 0.28, cz, false);
-    addBox(0.62, 0.1, 0.52, createMaterial({ color: colHex, roughness: 0.75 }), cx + 0.75, yBase + 0.44, cz - 0.55, false).rotation.x = 0.55;
+    const colMat = createMaterial({ color: colHex, roughness: 0.55 });
+    const whiteMat = createMaterial({ color: 0xf7f5f0, roughness: 0.72 });
+    batcher.add({ geo: new T.CylinderGeometry(0.16, 0.22, 0.07, 12), mat: hoopStandMat, x: cx, y: yBase + 0.035, z: cz });
+    batcher.add({ geo: new T.CylinderGeometry(0.04, 0.04, 2.25, 8), mat: whiteMat, x: cx, y: yBase + 1.15, z: cz });
+    batcher.add({ geo: new T.CylinderGeometry(0.12, 1.08, 0.44, 14), mat: colMat, x: cx, y: yBase + 2.38, z: cz });
+    batcher.add({ geo: new T.SphereGeometry(0.07, 8, 8), mat: whiteMat, x: cx, y: yBase + 2.62, z: cz });
+    batcher.addBox(0.62, 0.12, 1.45, whiteMat, cx + 0.75, yBase + 0.28, cz);
+    batcher.addBox(0.62, 0.1, 0.52, colMat, cx + 0.75, yBase + 0.44, cz - 0.55, { rx: 0.55 });
+    for (const [lx, lz] of [[-0.25, -0.58], [0.25, -0.58], [-0.25, 0.58], [0.25, 0.58]]) {
+      batcher.addBox(0.05, 0.22, 0.05, hoopStandMat, cx + 0.75 + lx, yBase + 0.11, cz + lz);
+    }
+    addContactShadow(ctx, cx + 0.55, yBase, cz, 2.1, 1.85, 0.32);
   }
 
   for (const [cx, cz, col] of [
@@ -127,42 +190,45 @@ export function buildWaterparkScene(ctx: SceneContext): SceneInitResult {
     addParasolAndChair(cx, 0, cz, col);
   }
 
-  addCylinder(0.03, 0.03, 1.85, 6, hoopStandMat, -6.55, 0.92, -5.8, false);
-  addCylinder(0.03, 0.03, 1.85, 6, hoopStandMat, -6.55, 0.92, -5.0, false);
-  addBox(0.55, 0.08, 0.9, createMaterial({ color: 0xffffff }), -6.55, 1.75, -5.4, false);
+  batcher.add({ geo: new T.CylinderGeometry(0.03, 0.03, 1.85, 6), mat: hoopStandMat, x: -6.55, y: 0.92, z: -5.8, cast: false });
+  batcher.add({ geo: new T.CylinderGeometry(0.03, 0.03, 1.85, 6), mat: hoopStandMat, x: -6.55, y: 0.92, z: -5.0, cast: false });
+  batcher.addBox(0.55, 0.08, 0.9, createMaterial({ color: 0xffffff }), -6.55, 1.75, -5.4, { cast: false });
   addMesh(new T.TorusGeometry(0.28, 0.06, 8, 16), createMaterial({ color: 0xe34b3b }), -6.52, 1.15, -4.95, false, false).rotation.y = Math.PI / 2;
 
   addBox(
     2.2,
     0.3,
     2.2,
-    createMaterial({ color: 0x4bb2c9, emissive: 0x1b6678, emissiveIntensity: 0.5 }),
+    createMaterial({ color: 0x4bb2c9, emissive: 0x1b6678, emissiveIntensity: 0.58 }),
     -7.5,
     0.15,
     -1.5,
     false,
   );
   const portalRing = addMesh(
-    new T.TorusGeometry(1.1, 0.12, 10, 24),
-    createMaterial({ color: 0x7ee8f5, emissive: 0x2da3b8, emissiveIntensity: 0.6 }),
+    new T.TorusGeometry(1.1, 0.12, 12, 28),
+    createMaterial({ color: 0x7ee8f5, emissive: 0x2da3b8, emissiveIntensity: 0.68 }),
     -7.5,
     1.5,
     -1.5,
   );
 
   addBox(4.0, 1.9, 4.0, createMaterial({ color: 0xe8dfe6 }), 7.5, 0.95, -2.5, true, true, true);
+  addContactShadow(ctx, 7.5, 0, -2.5, 4.7, 4.7, 0.38);
   addBox(
     2.2,
     0.25,
     2.2,
-    createMaterial({ color: 0xf285a2, emissive: 0x78233c, emissiveIntensity: 0.5 }),
+    createMaterial({ color: 0xf285a2, emissive: 0x78233c, emissiveIntensity: 0.55 }),
     7.5,
     2.0,
     -2.5,
     false,
   );
-  addBox(1.8, 0.72, 0.52, createMaterial({ color: 0xf7b2c6, roughness: 0.45 }), 7.6, 2.26, -0.95, false);
-  addCylinder(0.5, 0.5, 0.35, 12, createMaterial({ color: 0xf7b2c6 }), 8.7, 2.075, -1.4);
+  batcher.addBox(1.8, 0.72, 0.52, createMaterial({ color: 0xf7b2c6, roughness: 0.45 }), 7.6, 2.26, -0.95, { cast: false });
+  batcher.add({ geo: new T.CylinderGeometry(0.5, 0.5, 0.35, 14), mat: createMaterial({ color: 0xf7b2c6 }), x: 8.7, y: 2.075, z: -1.4 });
+  batcher.add({ geo: new T.CylinderGeometry(0.05, 0.05, 1.4, 8), mat: createMaterial({ color: 0xffffff }), x: 9.0, y: 2.6, z: -3.6 });
+  batcher.add({ geo: new T.CylinderGeometry(0.45, 0.45, 0.12, 16), mat: createMaterial({ color: 0xf26b8c }), x: 9.0, y: 3.3, z: -3.6, rx: Math.PI / 2 });
 
   const cylX = -8.0;
   const cylZ = 5.5;
@@ -185,17 +251,14 @@ export function buildWaterparkScene(ctx: SceneContext): SceneInitResult {
     false,
   );
   for (const pAng of [Math.PI * 0.28, Math.PI * 0.72]) {
-    addCylinder(
-      0.06,
-      0.06,
-      6.4,
-      8,
-      createMaterial({ color: 0xc2d8e0, metalness: 0.5 }),
-      cylX + Math.sin(pAng) * 2.05,
-      3.2,
-      cylZ + Math.cos(pAng) * 2.05,
-      false,
-    );
+    batcher.add({
+      geo: new T.CylinderGeometry(0.06, 0.06, 6.4, 8),
+      mat: createMaterial({ color: 0xc2d8e0, metalness: 0.55 }),
+      x: cylX + Math.sin(pAng) * 2.05,
+      y: 3.2,
+      z: cylZ + Math.cos(pAng) * 2.05,
+      cast: false,
+    });
   }
   const ringItems: InstanceTransform[] = [];
   for (let r = 0; r < 5; r++) {
@@ -214,7 +277,7 @@ export function buildWaterparkScene(ctx: SceneContext): SceneInitResult {
   for (let i = 0; i < 6; i++) {
     const pm = addMesh(
       plateGeo,
-      createMaterial({ color: plateCols[i], roughness: 0.28 }),
+      createMaterial({ color: plateCols[i], roughness: 0.26 }),
       cylX,
       i * 1.2,
       cylZ,
@@ -228,9 +291,20 @@ export function buildWaterparkScene(ctx: SceneContext): SceneInitResult {
   addBox(17.4, 0.25, 9.2, tileMat, 2.8, 5.28, 6.2, false, true, true);
   addBox(5.6, 0.25, 3.1, tileMat, -8.7, 5.28, 9.25, false, true, true);
   addBox(0.9, 0.18, 2.8, tileMat, -6.3, 5.31, 5.5, false, true, true);
-  const railGlassMat = createMaterial({ color: 0x90d0de, transparent: true, opacity: 0.35 });
-  addBox(4.3, 1.0, 0.12, railGlassMat, -3.75, 5.9, 1.65, false);
-  addBox(8.3, 1.0, 0.12, railGlassMat, 7.35, 5.9, 1.65, false);
+  const railGlassMat = track(
+    new T.MeshPhysicalMaterial({
+      color: 0x90d0de,
+      transparent: true,
+      opacity: 0.34,
+      roughness: 0.08,
+      clearcoat: 1.0,
+    }),
+  );
+  addBox(4.3, 1.0, 0.12, railGlassMat, -3.75, 5.9, 1.65, false, false, false);
+  addBox(8.3, 1.0, 0.12, railGlassMat, 7.35, 5.9, 1.65, false, false, false);
+  for (const rx of [-5.85, -3.75, -1.65, 3.25, 6.0, 8.7, 11.4]) {
+    batcher.add({ geo: new T.CylinderGeometry(0.035, 0.035, 1.04, 8), mat: hoopStandMat, x: rx, y: 5.9, z: 1.65, cast: false });
+  }
   colliders.push({
     minX: -5.9,
     maxX: -1.6,
@@ -260,18 +334,18 @@ export function buildWaterparkScene(ctx: SceneContext): SceneInitResult {
     -Math.PI / 2,
   );
   addBox(9.2, 0.2, 5.4, createMaterial({ color: 0x3b8ca3 }), 3.2, 5.25, 6.2, false);
-  addBox(9.4, 0.52, 0.26, rimMat, 3.2, 5.56, 3.5, false, false, true);
-  addBox(9.4, 0.52, 0.26, rimMat, 3.2, 5.56, 8.9, false, false, true);
-  addBox(0.26, 0.52, 5.66, rimMat, -1.45, 5.56, 6.2, false, false, true);
-  addBox(0.26, 0.52, 5.66, rimMat, 7.85, 5.56, 6.2, false, false, true);
+  batcher.addBox(9.4, 0.52, 0.26, rimMat, 3.2, 5.56, 3.5, { cast: false });
+  batcher.addBox(9.4, 0.52, 0.26, rimMat, 3.2, 5.56, 8.9, { cast: false });
+  batcher.addBox(0.26, 0.52, 5.66, rimMat, -1.45, 5.56, 6.2, { cast: false });
+  batcher.addBox(0.26, 0.52, 5.66, rimMat, 7.85, 5.56, 6.2, { cast: false });
   const upperWater = addMesh(
     new T.PlaneGeometry(9.0, 5.2),
     createMaterial({
-      color: 0x4ad5eb,
+      color: 0x52dcf2,
       map: waterTex,
       transparent: true,
       opacity: 0.72,
-      roughness: 0.1,
+      roughness: 0.08,
     }),
     3.2,
     5.74,
@@ -280,8 +354,8 @@ export function buildWaterparkScene(ctx: SceneContext): SceneInitResult {
     false,
   );
   upperWater.rotation.x = -Math.PI / 2;
-  addMesh(new T.TorusGeometry(0.55, 0.16, 10, 20), createMaterial({ color: 0xf27d9b }), 2.0, 5.76, 5.6, false, false).rotation.x = Math.PI / 2;
-  addMesh(new T.TorusGeometry(0.5, 0.15, 10, 20), createMaterial({ color: 0xf2cf5c }), 4.6, 5.76, 6.8, false, false).rotation.x = Math.PI / 2;
+  addMesh(new T.TorusGeometry(0.55, 0.16, 12, 22), createMaterial({ color: 0xf27d9b }), 2.0, 5.76, 5.6, false, false).rotation.x = Math.PI / 2;
+  addMesh(new T.TorusGeometry(0.5, 0.15, 12, 22), createMaterial({ color: 0xf2cf5c }), 4.6, 5.76, 6.8, false, false).rotation.x = Math.PI / 2;
 
   for (const [cx, cz, col] of [
     [-4.2, 8.8, 0xf287a4],
@@ -290,8 +364,8 @@ export function buildWaterparkScene(ctx: SceneContext): SceneInitResult {
   ]) {
     addParasolAndChair(cx, 5.4, cz, col);
   }
-  addCylinder(0.035, 0.035, 1.25, 8, rimMat, -4.55, 6.02, 1.72);
-  addCylinder(0.035, 0.035, 1.25, 8, rimMat, -2.45, 6.02, 1.72);
+  batcher.add({ geo: new T.CylinderGeometry(0.035, 0.035, 1.25, 8), mat: rimMat, x: -4.55, y: 6.02, z: 1.72 });
+  batcher.add({ geo: new T.CylinderGeometry(0.035, 0.035, 1.25, 8), mat: rimMat, x: -2.45, y: 6.02, z: 1.72 });
   addDoubleSign(
     2.4,
     0.9,
@@ -302,12 +376,15 @@ export function buildWaterparkScene(ctx: SceneContext): SceneInitResult {
     0,
     0x2b5e6b,
   );
+  batcher.flush();
 
   let jumping = 0;
   updaters.push((dt, t) => {
     portalRing.rotation.y += dt * 1.5;
     waterMesh.position.y = 0.46 + Math.sin(t * 2.5) * 0.025;
     upperWater.position.y = 5.74 + Math.sin(t * 2.1 + 1.0) * 0.02;
+    waterTex.offset.x = (t * 0.035) % 1;
+    waterTex.offset.y = (t * 0.022) % 1;
     for (const p of cylPlates) {
       const raw = (p.phase + t * 1.05) % 7.2;
       p.y = raw - 0.3;

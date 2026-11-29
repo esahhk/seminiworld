@@ -1,10 +1,13 @@
 import type { SceneContext } from './sceneContext';
 import type { SceneInitResult } from '../types/game';
 import {
+  addContactShadow,
   addInstancedMeshes,
+  addLayeredSkyAndClouds,
   buildCamphorGrove,
   buildParkBench,
   buildSedanCar,
+  createBatcher,
 } from '../engine/propKit';
 
 export function buildParkLotScene(ctx: SceneContext): SceneInitResult {
@@ -18,7 +21,6 @@ export function buildParkLotScene(ctx: SceneContext): SceneInitResult {
     V,
     track,
     mkMesh,
-    addMesh,
     addBox,
     addCylinder,
     addSign,
@@ -38,19 +40,38 @@ export function buildParkLotScene(ctx: SceneContext): SceneInitResult {
   } = ctx;
 
   scene.background = new T.Color(0xc5dec9);
-  scene.fog = new T.Fog(0xc5dec9, 22, 72);
-  scene.add(new T.HemisphereLight(0xf2faec, 0x49613f, 0.95));
-  const sun = new T.DirectionalLight(0xfff4d4, 1.15);
+  scene.fog = new T.Fog(0xc5dec9, 26, 82);
+  addLayeredSkyAndClouds(ctx, {
+    radius: 165,
+    topHex: 0x5c8eb8,
+    midHex: 0xb6d4c8,
+    botHex: 0xdce6d6,
+    cloudHex: 0xf4f9f5,
+    cloudAltHex: 0xd4e4db,
+    cloudCount: 16,
+    cloudAltitude: 42,
+    cloudSpeed: 1.6,
+    ridgeHex: 0x88a496,
+    ridgeOpacity: 0.32,
+  });
+  scene.add(new T.HemisphereLight(0xf2faec, 0x49613f, 0.98));
+  const sun = new T.DirectionalLight(0xfff4d4, 1.24);
   sun.position.set(16, 24, 10);
   sun.castShadow = true;
   scene.add(sun);
+  const rampGlow = new T.PointLight(0xffcf7a, 0.75, 11);
+  rampGlow.position.set(0, 2.35, -10.8);
+  scene.add(rampGlow);
 
+  const grassTex = tex.grass('#4c733a', '#37592a');
+  grassTex.repeat.set(8, 8);
   addBox(
-    36,
+    40,
     0.2,
-    36,
+    40,
     createMaterial({
-      map: tex.grass('#4c733a', '#37592a'),
+      map: grassTex,
+      roughness: 0.94,
     }),
     0,
     -0.1,
@@ -59,14 +80,18 @@ export function buildParkLotScene(ctx: SceneContext): SceneInitResult {
     false,
     true,
   );
+  const aspTex = tex.concrete('#666b68', 0.2, 'lot_asp');
+  aspTex.repeat.set(3, 4);
+  const aspNrm = tex.asphaltNormal('lot_an', 1.6);
+  aspNrm.repeat.set(3, 4);
   addBox(
     14,
     0.08,
     20,
     createMaterial({
-      map: tex.concrete('#696e6b', 0.2, 'lot_asp'),
-      bumpMap: tex.bumpNoise('lot_b', 22),
-      bumpScale: 0.015,
+      map: aspTex,
+      normalMap: aspNrm,
+      roughness: 0.86,
     }),
     0,
     0.02,
@@ -75,19 +100,37 @@ export function buildParkLotScene(ctx: SceneContext): SceneInitResult {
     false,
     true,
   );
-  const curbMat = createMaterial({ color: 0xa2a7a1, roughness: 0.85 });
-  addBox(0.24, 0.16, 20.2, curbMat, -7.1, 0.08, 0, false);
-  addBox(0.24, 0.16, 20.2, curbMat, 7.1, 0.08, 0, false);
+
+  const batcher = createBatcher(ctx);
+  const curbMat = createMaterial({
+    color: 0xa2a7a1,
+    normalMap: tex.concreteNormal('pk_curb', 1.2),
+    roughness: 0.82,
+  });
+  batcher.addBox(0.24, 0.16, 20.2, curbMat, -7.1, 0.08, 0);
+  batcher.addBox(0.24, 0.16, 20.2, curbMat, 7.1, 0.08, 0);
+  batcher.addBox(14.4, 0.16, 0.24, curbMat, 0, 0.08, 10.1);
+
+  const fenceStone = createMaterial({ color: 0x858a84, normalMap: tex.brickNormal('pk_fn', 1.8), roughness: 0.86 });
+  const ironMat = createMaterial({ color: 0x262d32, metalness: 0.72, roughness: 0.36 });
+  for (let fp = -14; fp <= 14; fp += 4.6) {
+    batcher.addBox(0.42, 1.35, 0.42, fenceStone, -14.5, 0.675, fp);
+    batcher.addBox(0.42, 1.35, 0.42, fenceStone, 14.5, 0.675, fp);
+  }
+  batcher.addBox(0.18, 0.42, 29, fenceStone, -14.5, 0.21, 0);
+  batcher.addBox(0.18, 0.42, 29, fenceStone, 14.5, 0.21, 0);
+  batcher.addBox(0.06, 0.06, 29, ironMat, -14.5, 1.22, 0);
+  batcher.addBox(0.06, 0.06, 29, ironMat, 14.5, 1.22, 0);
 
   const lineMat = createMaterial({ color: 0xe3e6de, roughness: 0.8 });
   const wheelStopMat = createMaterial({ map: tex.hazard('pk_stop'), roughness: 0.7 });
   for (let z = -6; z <= 6; z += 3) {
-    addBox(3.6, 0.03, 0.08, lineMat, -5, 0.075, z, false);
-    addBox(3.6, 0.03, 0.08, lineMat, 5, 0.075, z, false);
+    batcher.addBox(3.6, 0.03, 0.08, lineMat, -5, 0.075, z, { cast: false });
+    batcher.addBox(3.6, 0.03, 0.08, lineMat, 5, 0.075, z, { cast: false });
   }
   for (const sx of [-6.4, 6.4]) {
     for (const sz of [-4.5, -1.5, 1.5, 4.5]) {
-      addBox(0.18, 0.12, 1.55, wheelStopMat, sx, 0.1, sz, false);
+      batcher.addBox(0.18, 0.12, 1.55, wheelStopMat, sx, 0.1, sz);
     }
   }
 
@@ -160,15 +203,15 @@ export function buildParkLotScene(ctx: SceneContext): SceneInitResult {
   const handleGeo = track(new T.CylinderGeometry(0.015, 0.015, 0.48, 8));
   const gripGeo = track(new T.CylinderGeometry(0.02, 0.02, 0.11, 8));
   const tireMat = createMaterial({ color: 0x22252a, roughness: 0.85 });
-  const chromeMat = createMaterial({ color: 0xc2c9cf, metalness: 0.72, roughness: 0.25 });
+  const chromeMat = createMaterial({ color: 0xc2c9cf, metalness: 0.78, roughness: 0.22 });
   const dustyTrimMat = createMaterial({ color: 0x8e9396, metalness: 0.35, roughness: 0.7 });
   const gripMat = createMaterial({ color: 0x242629, roughness: 0.9 });
   const seatBagMat = createMaterial({ color: 0xd9e0e6, roughness: 0.5 });
   const seatLeatherMat = createMaterial({ color: 0x2a2623, roughness: 0.75 });
-  const basketMat = createMaterial({ color: 0x3b424a, metalness: 0.5, roughness: 0.45 });
+  const basketMat = createMaterial({ color: 0x3b424a, metalness: 0.55, roughness: 0.42 });
   const bottleMat = createMaterial({ color: 0x9cd1e6, transparent: true, opacity: 0.78 });
-  const rackMat = createMaterial({ color: 0x2e3339, metalness: 0.5 });
-  const crateMat = createMaterial({ color: 0x3d5c85, roughness: 0.7 });
+  const rackMat = createMaterial({ color: 0x2e3339, metalness: 0.55 });
+  const crateMat = createMaterial({ color: 0x3d5c85, roughness: 0.65 });
   const lockMat = createMaterial({ color: 0xb34332, roughness: 0.65 });
 
   interface BikeOpts {
@@ -234,8 +277,8 @@ export function buildParkLotScene(ctx: SceneContext): SceneInitResult {
     const pivot = new T.Group();
     const fMat = createMaterial({
       color: frameCol,
-      roughness: opts.dusty ? 0.78 : 0.3,
-      metalness: opts.dusty ? 0.2 : 0.55,
+      roughness: opts.dusty ? 0.78 : 0.28,
+      metalness: opts.dusty ? 0.2 : 0.6,
     });
     const trimMat = opts.dusty ? dustyTrimMat : chromeMat;
 
@@ -321,6 +364,7 @@ export function buildParkLotScene(ctx: SceneContext): SceneInitResult {
     g.position.set(bx, groundY, bz);
     g.rotation.y = ry;
     scene.add(g);
+    addContactShadow(ctx, bx, groundY, bz, 1.35, 0.65, 0.34);
     colliders.push({
       minX: bx - 0.62,
       maxX: bx + 0.62,
@@ -337,9 +381,9 @@ export function buildParkLotScene(ctx: SceneContext): SceneInitResult {
   addBike(5.6, 2.2, -0.45, 0xc95438, { rack: true, crate: true, kickstand: true, lean: 0.07 });
   addBike(5.75, -1.6, -0.18, 0x3b8064, { basket: true, kickstand: true, lean: 0.06 });
 
-  addBox(0.42, 0.06, 2.4, chromeMat, 6.2, 0.09, -6.45, false);
+  batcher.addBox(0.42, 0.06, 2.4, chromeMat, 6.2, 0.09, -6.45);
   for (const rz of [-7.25, -6.45, -5.65]) {
-    addBox(0.32, 0.34, 0.04, chromeMat, 6.2, 0.26, rz, false);
+    batcher.add({ geo: new T.TorusGeometry(0.22, 0.022, 8, 16, Math.PI), mat: chromeMat, x: 6.2, y: 0.12, z: rz });
   }
   addBike(-8.45, 7.6, 1.05, 0xc98b32, { lock: true, dusty: true, bagSeat: true, lean: -0.22 });
   addBike(6.3, -7.25, 2.85, 0x5c7560, { dusty: true, bagSeat: true, rack: true, lean: 0.2 });
@@ -348,19 +392,22 @@ export function buildParkLotScene(ctx: SceneContext): SceneInitResult {
 
   buildSedanCar(ctx, -4.6, 0.06, -4.5, Math.PI / 2, 0xd4dadd, true);
   buildParkBench(ctx, 4.5, 0.06, 6.5, 0, true);
-  addCylinder(0.22, 0.24, 0.07, 12, createMaterial({ color: 0xd69656, roughness: 0.6 }), 6.2, 0.09, 5.8);
-  addCylinder(0.16, 0.18, 0.04, 10, createMaterial({ color: 0x705136 }), 6.2, 0.12, 5.8);
+  batcher.add({ geo: new T.CylinderGeometry(0.22, 0.24, 0.07, 12), mat: createMaterial({ color: 0xd69656, roughness: 0.55 }), x: 6.2, y: 0.09, z: 5.8 });
+  batcher.add({ geo: new T.CylinderGeometry(0.16, 0.18, 0.04, 10), mat: createMaterial({ color: 0x705136 }), x: 6.2, y: 0.12, z: 5.8 });
+  addContactShadow(ctx, 6.2, 0.06, 5.8, 0.6, 0.6, 0.3);
 
   const haz = tex.hazard();
-  const rampConc = createMaterial({ color: 0x5c6166, roughness: 0.9 });
+  const rampConc = createMaterial({ color: 0x5c6166, normalMap: tex.concreteNormal('pk_rn', 1.3), roughness: 0.88 });
   addBox(0.35, 3.0, 6.2, rampConc, -2.55, 1.3, -13.1, true);
   addBox(0.35, 3.0, 6.2, rampConc, 2.55, 1.3, -13.1, true);
   addBox(5.45, 0.35, 6.2, rampConc, 0, 2.95, -13.1, false).rotation.x = -0.22;
+  batcher.addBox(4.8, 0.14, 0.14, createMaterial({ map: haz }), 0, 2.28, -9.98);
+  batcher.addBox(0.85, 0.08, 0.14, createMaterial({ color: 0xfff0cc, emissive: 0xffd275, emissiveIntensity: 0.9 }), 0, 2.45, -10.55);
   addBox(
     4.75,
     0.2,
     6.4,
-    createMaterial({ map: tex.concrete('#4c5055', 0.2, 'pk_ramp') }),
+    createMaterial({ map: tex.concrete('#4c5055', 0.2, 'pk_ramp'), normalMap: tex.concreteNormal('pk_rfn', 1.5) }),
     0,
     -0.75,
     -13.1,
@@ -369,20 +416,21 @@ export function buildParkLotScene(ctx: SceneContext): SceneInitResult {
     true,
   ).rotation.x = 0.26;
   for (let r = 0; r < 8; r++) {
-    addBox(4.2, 0.04, 0.14, createMaterial({ color: 0xd9ba43 }), 0, 0.02 - r * 0.17, -10.3 - r * 0.65, false);
+    batcher.addBox(4.2, 0.04, 0.14, createMaterial({ color: 0xd9ba43 }), 0, 0.02 - r * 0.17, -10.3 - r * 0.65, { cast: false });
   }
   addBox(0.22, 0.45, 6.0, createMaterial({ map: haz }), -2.25, -0.45, -13.1, false).rotation.x = 0.26;
   addBox(0.22, 0.45, 6.0, createMaterial({ map: haz }), 2.25, -0.45, -13.1, false).rotation.x = 0.26;
   addBox(4.75, 2.8, 0.25, createMaterial({ color: 0x15181c }), 0, 0.15, -16.2, false);
-  addCylinder(0.32, 0.32, 0.08, 16, createMaterial({ color: 0xd66f28, metalness: 0.7, roughness: 0.15 }), 2.2, 2.1, -10.1).rotation.y = -0.4;
+  addCylinder(0.32, 0.32, 0.08, 16, createMaterial({ color: 0xd66f28, metalness: 0.72, roughness: 0.14 }), 2.2, 2.1, -10.1).rotation.y = -0.4;
   addSign(
     3.6,
     0.72,
     tex.sign('地下车库入口  B1 / B2', '#d4ad33', '#1a1a18', '限高 2.2m · 顺坡下去直达地下车库', false, 3.6 / 0.72),
     0,
-    2.65,
+    2.78,
     -9.98,
   );
+  batcher.flush();
 
   const leafState: { x: number; y: number; z: number; rx: number; s: number; p: number }[] = [];
   for (let i = 0; i < 20; i++) {

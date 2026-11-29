@@ -1,10 +1,13 @@
 import * as THREE from 'three/webgpu';
 import { SoundFX } from '../audio/soundFx';
+import { getAchievementDef } from '../data/achievements';
 import { SCENES_META, sceneIdxById } from '../data/scenesMeta';
 import { SCENE_BUILDERS } from '../scenes';
 import { CITY_AVENUES, CITY_BOUNDS, CITY_CANAL_Z, buildMiniatureCityScene } from '../scenes/city';
 import type { RoadSpawnCandidate, SceneContext } from '../scenes/sceneContext';
 import type {
+  AchievementId,
+  AudioZone,
   Bounds,
   Collider,
   EngineCallbacks,
@@ -21,9 +24,16 @@ import {
   computeMovementDelta,
   createSpatialColliderGrid,
   resolveMove,
+  resolvePlayerTruckCollision,
   selectBestInteractable,
   type SpatialColliderGrid,
 } from './physics';
+import { mergePartsToGeometry } from './propKit';
+import {
+  createKnockableStreetlamp,
+  stepStreetlampsPhysics,
+  type KnockableStreetlamp,
+} from './streetlampPhysics';
 import { createTexCache, type TexCache } from './texCache';
 import { buildBoxTruckModel, type BoxTruckRig } from './truckModel';
 import {
@@ -98,18 +108,18 @@ function buildStudioEnvironment(): THREE.Scene {
   });
   env.add(boxes);
 
-  const areaSpecs: [number, number, number, number, number, number, number][] = [
-    [-16.116, 14.37, 8.208, 0.1, 2.428, 2.739, 50],
-    [-16.109, 18.021, -8.207, 0.1, 2.425, 2.751, 50],
-    [14.904, 12.198, -1.832, 0.15, 4.265, 6.331, 17],
-    [-0.462, 8.89, 14.52, 4.38, 5.441, 0.088, 43],
-    [3.235, 11.486, -12.541, 2.5, 2.0, 0.1, 20],
-    [0.0, 20.0, 0.0, 1.0, 0.1, 1.0, 100],
+  const areaSpecs: [number, number, number, number, number, number, number, number][] = [
+    [-16.116, 14.37, 8.208, 0.1, 2.8, 3.2, 56, 0xffe4c4],
+    [-16.109, 18.021, -8.207, 0.1, 2.8, 3.2, 48, 0xcbe4ff],
+    [14.904, 12.198, -1.832, 0.15, 4.5, 6.5, 22, 0xb8d8ff],
+    [-0.462, 8.89, 14.52, 4.6, 5.6, 0.1, 46, 0xfff3de],
+    [3.235, 11.486, -12.541, 2.8, 2.4, 0.1, 24, 0xffd9a8],
+    [0.0, 20.0, 0.0, 2.2, 0.12, 2.2, 95, 0xf8fbff],
   ];
-  for (const [px, py, pz, sx, sy, sz, intensity] of areaSpecs) {
+  for (const [px, py, pz, sx, sy, sz, intensity, emHex] of areaSpecs) {
     const mat = new THREE.MeshStandardMaterial({
       color: 0x000000,
-      emissive: 0xffffff,
+      emissive: emHex,
       emissiveIntensity: intensity,
       roughness: 1,
     });
@@ -173,10 +183,14 @@ export function createGameEngine(opts: GameEngineInitOptions): GameEngineHandle 
     state.fov,
     window.innerWidth / window.innerHeight,
     0.1,
-    220,
+    260,
   );
   const sfx = new SoundFX();
   sfx.setAudioOn(state.audioOn);
+  sfx.setBgmOn(state.bgmOn);
+  sfx.setBgmVolume(state.bgmVolume);
+  sfx.setSfxOn(state.sfxOn);
+  sfx.setSfxVolume(state.sfxVolume);
   let tex: TexCache | null = null;
   let ready = false;
 
@@ -194,6 +208,18 @@ export function createGameEngine(opts: GameEngineInitOptions): GameEngineHandle 
   let roadCenters: RoadSpawnCandidate[] = [];
   let interactables: Interactable[] = [];
   let updaters: ((dt: number, t: number) => void)[] = [];
+  let knockableLamps: KnockableStreetlamp[] = [];
+  const lampVisuals = new Map<
+    number,
+    { tiltGroup: THREE.Group; lensMesh: THREE.Mesh }
+  >();
+  let nextLampId = 1;
+  let sharedLampPoleGeo: THREE.BufferGeometry | null = null;
+  let sharedLampLensGeo: THREE.BufferGeometry | null = null;
+  let sharedLampPoleMat: THREE.MeshStandardMaterial | null = null;
+  let sharedLampLitMat: THREE.MeshStandardMaterial | null = null;
+  let sharedLampDarkMat: THREE.MeshStandardMaterial | null = null;
+
   const trackedResources = new Set<THREE.BufferGeometry | THREE.Material | THREE.Texture>();
   let activeIntervals: number[] = [];
   let activeTimeouts: number[] = [];
@@ -244,8 +270,32 @@ export function createGameEngine(opts: GameEngineInitOptions): GameEngineHandle 
   const _chaseCamPos = new THREE.Vector3();
   const _chaseDesired = new THREE.Vector3();
   const _chaseLookTarget = new THREE.Vector3();
+  const _lampAxis = new THREE.Vector3();
 
   const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+
+  function emitScoreState(): void {
+    callbacksRef.current.onScoreChange({
+      score: state.score,
+      lampsKnocked: state.lampsKnocked,
+      unlockedIds: Array.from(state.achievements),
+    });
+  }
+
+  function awardAchievement(id: AchievementId): void {
+    if (state.achievements.has(id)) {
+      return;
+    }
+    const def = getAchievementDef(id);
+    if (!def) {
+      return;
+    }
+    state.achievements.add(id);
+    state.score += def.points;
+    sfx.play('collect');
+    emitScoreState();
+    callbacksRef.current.onAchievementUnlock(def);
+  }
 
   function track<G extends THREE.BufferGeometry | THREE.Material | THREE.Texture>(obj: G): G {
     trackedResources.add(obj);
@@ -500,6 +550,7 @@ export function createGameEngine(opts: GameEngineInitOptions): GameEngineHandle 
       mesh?: THREE.Mesh | null;
       getLabel?: (() => string) | null;
       getHint?: (() => string) | null;
+      canInteract?: (() => boolean) | null;
     } = {},
   ): Interactable {
     const obj: Interactable = {
@@ -510,11 +561,75 @@ export function createGameEngine(opts: GameEngineInitOptions): GameEngineHandle 
       hint,
       getLabel: iOpts.getLabel ?? null,
       getHint: iOpts.getHint ?? null,
+      canInteract: iOpts.canInteract ?? null,
       onInteract,
       mesh: iOpts.mesh ?? null,
     };
     interactables.push(obj);
     return obj;
+  }
+
+  function ensureSharedLampAssets(): void {
+    if (sharedLampPoleGeo) {
+      return;
+    }
+    const baseProfile = [
+      new THREE.Vector2(0.0, 0.0),
+      new THREE.Vector2(0.21, 0.0),
+      new THREE.Vector2(0.2, 0.1),
+      new THREE.Vector2(0.14, 0.18),
+      new THREE.Vector2(0.12, 0.48),
+      new THREE.Vector2(0.085, 0.62),
+      new THREE.Vector2(0.0, 0.62),
+    ];
+    sharedLampPoleGeo = track(
+      mergePartsToGeometry([
+        { geo: new THREE.LatheGeometry(baseProfile, 10), y: 0 },
+        { geo: new THREE.CylinderGeometry(0.055, 0.085, 3.85, 8), y: 2.54 },
+        { geo: new THREE.TorusGeometry(0.095, 0.018, 6, 10), y: 4.38, rx: Math.PI / 2 },
+        { geo: new THREE.BoxGeometry(1.12, 0.06, 0.06), x: 0.52, y: 4.5, rz: 0.08 },
+        { geo: new THREE.BoxGeometry(0.46, 0.085, 0.25), x: 1.0, y: 4.5 },
+        { geo: new THREE.BoxGeometry(0.32, 0.04, 0.2), x: 1.0, y: 4.555 },
+      ]),
+    );
+    sharedLampLensGeo = track(new THREE.BoxGeometry(0.36, 0.04, 0.18));
+    sharedLampPoleMat = createMaterial({ color: 0x2c3239, metalness: 0.74, roughness: 0.3 });
+    sharedLampLitMat = createMaterial({
+      color: 0xfff5d6,
+      emissive: 0xffc66e,
+      emissiveIntensity: 1.45,
+      roughness: 0.25,
+    });
+    sharedLampDarkMat = createMaterial({
+      color: 0x5c6066,
+      emissive: 0x000000,
+      emissiveIntensity: 0,
+      roughness: 0.65,
+    });
+  }
+
+  function registerKnockableLamp(x: number, y: number, z: number, ry: number): void {
+    ensureSharedLampAssets();
+    if (!sharedLampPoleGeo || !sharedLampLensGeo || !sharedLampPoleMat || !sharedLampLitMat) {
+      return;
+    }
+    const id = nextLampId++;
+    const lamp = createKnockableStreetlamp(id, x, y, z, ry, 4.8);
+    knockableLamps.push(lamp);
+    colliders.push(lamp.collider);
+
+    const tiltGroup = new THREE.Group();
+    tiltGroup.position.set(x, y, z);
+    const yawGroup = new THREE.Group();
+    yawGroup.rotation.y = ry;
+    const poleMesh = new THREE.Mesh(sharedLampPoleGeo, sharedLampPoleMat);
+    poleMesh.castShadow = true;
+    const lensMesh = new THREE.Mesh(sharedLampLensGeo, sharedLampLitMat);
+    lensMesh.position.set(1.0, 4.445, 0);
+    yawGroup.add(poleMesh, lensMesh);
+    tiltGroup.add(yawGroup);
+    scene.add(tiltGroup);
+    lampVisuals.set(id, { tiltGroup, lensMesh });
   }
 
   function addCollectible(
@@ -536,9 +651,9 @@ export function createGameEngine(opts: GameEngineInitOptions): GameEngineHandle 
       createMaterial({
         color,
         emissive: color,
-        emissiveIntensity: 0.35,
-        roughness: 0.25,
-        metalness: 0.3,
+        emissiveIntensity: 0.42,
+        roughness: 0.2,
+        metalness: 0.45,
       }),
       x,
       y,
@@ -546,10 +661,31 @@ export function createGameEngine(opts: GameEngineInitOptions): GameEngineHandle 
       false,
       false,
     );
+    const ring = addMesh(
+      new THREE.TorusGeometry(0.28, 0.014, 8, 28),
+      createMaterial({
+        color,
+        emissive: color,
+        emissiveIntensity: 0.35,
+        metalness: 0.8,
+        roughness: 0.22,
+        transparent: true,
+        opacity: 0.72,
+      }),
+      x,
+      y,
+      z,
+      false,
+      false,
+    );
+    ring.rotation.x = Math.PI * 0.38;
     updaters.push((dt, t) => {
       if (mesh.parent) {
         mesh.rotation.y += dt * 1.3;
         mesh.position.y = y + Math.sin(t * 2.2) * 0.06;
+        ring.position.y = mesh.position.y;
+        ring.rotation.z -= dt * 0.9;
+        ring.rotation.y += dt * 0.5;
       }
     });
     const inter = addInteract(
@@ -563,6 +699,7 @@ export function createGameEngine(opts: GameEngineInitOptions): GameEngineHandle 
         }
         state.collected.add(id);
         scene.remove(mesh);
+        scene.remove(ring);
         const i = interactables.indexOf(inter);
         if (i !== -1) {
           interactables.splice(i, 1);
@@ -571,6 +708,15 @@ export function createGameEngine(opts: GameEngineInitOptions): GameEngineHandle 
           targetInter = null;
         }
         sfx.play('collect');
+        state.score += 30;
+        emitScoreState();
+        if (state.collected.size >= 5) {
+          awardAchievement('collector_5');
+        }
+        const visibleTotal = SCENES_META.filter((m) => !m.hidden).length;
+        if (state.collected.size >= visibleTotal) {
+          awardAchievement('collector_all');
+        }
         callbacksRef.current.onCollect(id, meta.item, meta.desc);
         emitPrompt(false, '');
       },
@@ -606,6 +752,14 @@ export function createGameEngine(opts: GameEngineInitOptions): GameEngineHandle 
       }
     });
     trackedResources.clear();
+    sharedLampPoleGeo = null;
+    sharedLampLensGeo = null;
+    sharedLampPoleMat = null;
+    sharedLampLitMat = null;
+    sharedLampDarkMat = null;
+    lampVisuals.clear();
+    knockableLamps = [];
+    nextLampId = 1;
     activeIntervals.forEach((id) => window.clearInterval(id));
     activeIntervals = [];
     activeTimeouts.forEach((id) => window.clearTimeout(id));
@@ -686,6 +840,9 @@ export function createGameEngine(opts: GameEngineInitOptions): GameEngineHandle 
       addInteract,
       addCollectible,
       addTimedRedirect,
+      registerKnockableLamp,
+      setAudioZone: (zone: AudioZone) => sfx.setAudioZone(zone),
+      awardAchievement,
       activeIntervals,
       updaters,
       colliders,
@@ -827,6 +984,7 @@ export function createGameEngine(opts: GameEngineInitOptions): GameEngineHandle 
       );
       clearHover();
       sfx.play('ignition');
+      awardAchievement('city_truck');
       callbacksRef.current.onWhisper(
         '已进入驾驶室：W/S 油门与刹车倒车 · A/D 转向 · Shift 氮气加速 · 空格手刹漂移 · E 下车',
         4400,
@@ -940,9 +1098,15 @@ export function createGameEngine(opts: GameEngineInitOptions): GameEngineHandle 
     player.vel.set(0, 0, 0);
     player.pitch = 0;
     camera.fov = state.fov;
-    camera.far = 220;
+    camera.far = 260;
     camera.updateProjectionMatrix();
-    if (!isSoftwareGl && renderer.initialized) {
+    camera.position.copy(player.pos);
+    camera.rotation.order = 'YXZ';
+    camera.rotation.y = player.yaw;
+    camera.rotation.x = player.pitch;
+    if (isSoftwareGl && renderer.initialized) {
+      renderer.render(scene, camera);
+    } else if (!isSoftwareGl && renderer.initialized) {
       void renderer.compileAsync(scene, camera).catch(() => {});
     }
     sfx.setAmbient(meta.id);
@@ -970,26 +1134,32 @@ export function createGameEngine(opts: GameEngineInitOptions): GameEngineHandle 
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       dispose();
-      callbacksRef.current.onWebGLFailed('微缩城市构建失败：' + msg);
+      callbacksRef.current.onWebGLFailed('城市构建失败：' + msg);
       return;
     }
 
     setupShadows(true);
-    colliderGrid = createSpatialColliderGrid(colliders, 20);
+    colliderGrid = createSpatialColliderGrid(colliders, 22);
     void focusSceneId;
     player.pos.copy(info.pos);
     player.yaw = info.yaw || 0;
     player.vel.set(0, 0, 0);
     player.pitch = 0;
     camera.fov = state.fov;
-    camera.far = 450;
+    camera.far = 720;
     camera.updateProjectionMatrix();
-    if (!isSoftwareGl && renderer.initialized) {
+    camera.position.copy(player.pos);
+    camera.rotation.order = 'YXZ';
+    camera.rotation.y = player.yaw;
+    camera.rotation.x = player.pitch;
+    if (isSoftwareGl && renderer.initialized) {
+      renderer.render(scene, camera);
+    } else if (!isSoftwareGl && renderer.initialized) {
       void renderer.compileAsync(scene, camera).catch(() => {});
     }
     sfx.setAmbient('city');
     sfx.play('switch');
-    callbacksRef.current.onSceneLoaded(state.sceneIdx, '微缩城市', info.whisper, true);
+    callbacksRef.current.onSceneLoaded(state.sceneIdx, '城市街道', info.whisper, true);
     emitVehicleState(true);
   }
 
@@ -1018,7 +1188,7 @@ export function createGameEngine(opts: GameEngineInitOptions): GameEngineHandle 
       toggleDrive();
       return;
     }
-    if (targetInter) {
+    if (targetInter && (!targetInter.canInteract || targetInter.canInteract())) {
       targetInter.onInteract();
     }
   }
@@ -1344,8 +1514,8 @@ export function createGameEngine(opts: GameEngineInitOptions): GameEngineHandle 
     mmCtx.clearRect(0, 0, 128, 128);
     mmCtx.fillStyle = 'rgba(18,20,24,0.84)';
     mmCtx.fillRect(0, 0, 128, 128);
-    const scale = state.inCity ? 0.36 : 3.6;
-    const range = state.inCity ? 185 : 12;
+    const scale = state.inCity ? 0.24 : 3.6;
+    const range = state.inCity ? 265 : 12;
     const cx = 64;
     const cy = 64;
 
@@ -1528,7 +1698,7 @@ export function createGameEngine(opts: GameEngineInitOptions): GameEngineHandle 
           curSurf,
           dt,
         );
-        const [nx, nz] = resolveMove(
+        const [nx0, nz0] = resolveMove(
           player.pos.x + dx,
           player.pos.z + dz,
           player.pos.y,
@@ -1537,6 +1707,10 @@ export function createGameEngine(opts: GameEngineInitOptions): GameEngineHandle 
           colliders,
           colliderGrid,
         );
+        const [nx, nz] =
+          state.inCity && truckState
+            ? resolvePlayerTruckCollision(nx0, nz0, player.pos.y, player.height, truckState)
+            : [nx0, nz0];
         const moved = Math.hypot(nx - player.pos.x, nz - player.pos.z);
         player.pos.x = nx;
         player.pos.z = nz;
@@ -1585,6 +1759,63 @@ export function createGameEngine(opts: GameEngineInitOptions): GameEngineHandle 
         camera.rotation.x = player.pitch;
         findInteractable();
         drawMinimap(now);
+      }
+
+      if (knockableLamps.length > 0) {
+        const despawnIds = stepStreetlampsPhysics(
+          knockableLamps,
+          driving && truckState ? truckState : null,
+          colliders,
+          colliderGrid,
+          dt,
+          (lx, lz) => heightFn(lx, lz, 0),
+          () => {
+            state.lampsKnocked += 1;
+            state.score += 50;
+            sfx.play('crash');
+            emitScoreState();
+            if (state.lampsKnocked >= 1) {
+              awardAchievement('lamp_first');
+            }
+            if (state.lampsKnocked >= 5) {
+              awardAchievement('lamp_5');
+            }
+            if (state.lampsKnocked >= 15) {
+              awardAchievement('lamp_15');
+            }
+            if (state.lampsKnocked >= 30) {
+              awardAchievement('lamp_30');
+            }
+          },
+        );
+        for (let i = 0; i < knockableLamps.length; i++) {
+          const lp = knockableLamps[i];
+          if (lp.status === 'upright' || lp.status === 'despawned') {
+            continue;
+          }
+          const vis = lampVisuals.get(lp.id);
+          if (!vis) {
+            continue;
+          }
+          vis.tiltGroup.position.set(lp.x, lp.y, lp.z);
+          if (lp.tiltAngle > 0.001) {
+            _lampAxis.set(lp.tiltDirZ, 0, -lp.tiltDirX);
+            if (_lampAxis.lengthSq() > 1e-6) {
+              _lampAxis.normalize();
+              vis.tiltGroup.quaternion.setFromAxisAngle(_lampAxis, lp.tiltAngle);
+            }
+          }
+          if (sharedLampDarkMat && vis.lensMesh.material !== sharedLampDarkMat) {
+            vis.lensMesh.material = sharedLampDarkMat;
+          }
+        }
+        for (const did of despawnIds) {
+          const vis = lampVisuals.get(did);
+          if (vis) {
+            scene.remove(vis.tiltGroup);
+            lampVisuals.delete(did);
+          }
+        }
       }
 
       if (citySunLight && state.inCity && renderer.shadowMap.enabled) {
@@ -1665,7 +1896,7 @@ export function createGameEngine(opts: GameEngineInitOptions): GameEngineHandle 
         if (!alive) {
           return;
         }
-        pollTimerId = window.setTimeout(() => animate(performance.now()), 80);
+        pollTimerId = window.setTimeout(() => animate(performance.now()), 24);
       });
     } else {
       rafId = requestAnimationFrame(animate);
@@ -1832,6 +2063,25 @@ export function createGameEngine(opts: GameEngineInitOptions): GameEngineHandle 
       }
       sfx.setAmbient(state.inCity ? 'city' : SCENES_META[state.sceneIdx].id);
     },
+    setBgmOn(on: boolean) {
+      state.bgmOn = on;
+      sfx.setBgmOn(on);
+      if (on) {
+        sfx.resume();
+      }
+    },
+    setBgmVolume(vol: number) {
+      state.bgmVolume = Math.max(0, Math.min(1, vol));
+      sfx.setBgmVolume(state.bgmVolume);
+    },
+    setSfxOn(on: boolean) {
+      state.sfxOn = on;
+      sfx.setSfxOn(on);
+    },
+    setSfxVolume(vol: number) {
+      state.sfxVolume = Math.max(0, Math.min(1, vol));
+      sfx.setSfxVolume(state.sfxVolume);
+    },
     triggerInteract,
     doJump,
     clearHover,
@@ -1842,11 +2092,15 @@ export function createGameEngine(opts: GameEngineInitOptions): GameEngineHandle 
     },
     resetSceneAndState() {
       state.collected.clear();
+      state.score = 0;
+      state.lampsKnocked = 0;
+      state.achievements.clear();
       state.bookState = {};
       state.studioImg = null;
       state.roadBridge = false;
       state.officePage = 0;
       state.pendingSpawn = null;
+      emitScoreState();
       if (state.inCity) {
         enterCityHub();
       } else {

@@ -1,7 +1,12 @@
 import type { SceneContext } from './sceneContext';
 import type { SceneInitResult } from '../types/game';
-import { addInstancedMeshes, buildSedanCar } from '../engine/propKit';
-import type { InstanceTransform } from '../engine/propKit';
+import {
+  addContactShadow,
+  addInstancedMeshes,
+  buildSedanCar,
+  createBatcher,
+  type InstanceTransform,
+} from '../engine/propKit';
 
 export function buildGarageScene(ctx: SceneContext): SceneInitResult {
   const {
@@ -12,6 +17,7 @@ export function buildGarageScene(ctx: SceneContext): SceneInitResult {
     tex,
     sfx,
     V,
+    track,
     addMesh,
     addBox,
     addCylinder,
@@ -31,12 +37,15 @@ export function buildGarageScene(ctx: SceneContext): SceneInitResult {
     setBounds,
     setHeightFn,
     setSurfaceFn,
+    setAudioZone,
   } = ctx;
 
-  scene.background = new T.Color(0x3a434d);
-  scene.fog = new T.FogExp2(0x3a434d, 0.011);
+  setAudioZone('garage');
+
+  scene.background = new T.Color(0x36404a);
+  scene.fog = new T.FogExp2(0x36404a, 0.011);
   scene.add(new T.HemisphereLight(0xe4eff8, 0x707982, 1.45));
-  scene.add(new T.AmbientLight(0xaab8c6, 1.15));
+  scene.add(new T.AmbientLight(0xaab8c6, 1.1));
 
   const tube1 = new T.PointLight(0xf0f7fc, 1.8, 30);
   tube1.position.set(-4.5, 3.2, 2);
@@ -47,16 +56,17 @@ export function buildGarageScene(ctx: SceneContext): SceneInitResult {
   const tubeRamp = new T.PointLight(0xffe9be, 1.6, 24);
   tubeRamp.position.set(0, 3.6, -12.5);
   scene.add(tubeRamp);
-  const garElevLamp = new T.PointLight(0xffcb78, 1.0, 8);
+  const garElevLamp = new T.PointLight(0xffcb78, 1.05, 8);
   garElevLamp.position.set(8.4, 2.65, 13.0);
   scene.add(garElevLamp);
 
+  const batcher = createBatcher(ctx);
   const lampMat = createMaterial({
     color: 0xffffff,
     emissive: 0xeef7fc,
     emissiveIntensity: 1.55,
   });
-  const housingMat = createMaterial({ color: 0xb2bac2, metalness: 0.5, roughness: 0.4 });
+  const housingMat = createMaterial({ color: 0xb2bac2, metalness: 0.55, roughness: 0.36 });
   const lampItems: InstanceTransform[] = [];
   const housingItems: InstanceTransform[] = [];
   for (const lx of [-6, 0, 6]) {
@@ -70,14 +80,14 @@ export function buildGarageScene(ctx: SceneContext): SceneInitResult {
   addInstancedMeshes(ctx, new T.BoxGeometry(2.4, 0.06, 0.2), lampMat, lampItems, false, false);
   addInstancedMeshes(ctx, new T.BoxGeometry(2.5, 0.05, 0.28), housingMat, housingItems, false, false);
 
-  const garNormal = tex.concreteNormal('gar_cn', 1.35);
+  const garNormal = tex.concreteNormal('gar_cn', 1.55);
   const gTex = tex.concrete('#757a82', 0.16, 'gar');
   gTex.repeat.set(6, 6);
   addBox(
     24,
     0.2,
     24,
-    createMaterial({ map: gTex, normalMap: garNormal, roughness: 0.46, metalness: 0.08 }),
+    createMaterial({ map: gTex, normalMap: garNormal, roughness: 0.44, metalness: 0.08 }),
     0,
     -0.1,
     0,
@@ -87,6 +97,27 @@ export function buildGarageScene(ctx: SceneContext): SceneInitResult {
   );
   addBox(24, 0.3, 24, createMaterial({ color: 0x626870, roughness: 0.9 }), 0, 3.7, 0, false);
 
+  const beamMat = createMaterial({ color: 0x565c64, normalMap: garNormal, roughness: 0.86 });
+  for (const bz of [-8, 0, 8]) {
+    batcher.addBox(23.6, 0.28, 0.42, beamMat, 0, 3.44, bz, { cast: false });
+  }
+
+  const puddleMat = track(
+    new T.MeshPhysicalMaterial({
+      color: 0x262f38,
+      roughness: 0.06,
+      metalness: 0.25,
+      clearcoat: 1.0,
+      transparent: true,
+      opacity: 0.65,
+    }),
+  );
+  for (const [px, pz, rx, rz] of [[5.8, -1.8, 1.3, 0.9], [-2.2, 3.2, 1.5, 1.1]] as [number, number, number, number][]) {
+    const pud = addMesh(new T.CircleGeometry(1.0, 18), puddleMat, px, 0.012, pz, false, false);
+    pud.rotation.x = -Math.PI / 2;
+    pud.scale.set(rx, rz, 1);
+  }
+
   const bayLineMat = createMaterial({
     color: 0xe6ecf0,
     polygonOffset: true,
@@ -94,11 +125,11 @@ export function buildGarageScene(ctx: SceneContext): SceneInitResult {
     polygonOffsetUnits: -1,
   });
   for (const bx of [6.8, 9.6, -6.4, -9.2]) {
-    addBox(0.1, 0.012, 5.0, bayLineMat, bx, 0.008, -6.2, false, false, false);
+    batcher.addBox(0.1, 0.012, 5.0, bayLineMat, bx, 0.008, -6.2, { cast: false });
   }
   const wheelStopMat = createMaterial({ map: tex.hazard('gar_ws'), roughness: 0.7 });
-  addBox(1.85, 0.11, 0.16, wheelStopMat, 8.2, 0.055, -8.1, false);
-  addBox(1.85, 0.11, 0.16, wheelStopMat, -7.8, 0.055, -9.8, false);
+  batcher.addBox(1.85, 0.11, 0.16, wheelStopMat, 8.2, 0.055, -8.1, { cast: false });
+  batcher.addBox(1.85, 0.11, 0.16, wheelStopMat, -7.8, 0.055, -9.8, { cast: false });
 
   const wallMat = createMaterial({ color: 0x7c828a, normalMap: garNormal, roughness: 0.86 });
   addBox(9.6, 3.8, 0.3, wallMat, -7.2, 1.9, -12, true);
@@ -109,19 +140,27 @@ export function buildGarageScene(ctx: SceneContext): SceneInitResult {
   addBox(2.4, 3.8, 0.3, wallMat, 10.8, 1.9, 12, true);
   addBox(2.6, 0.9, 0.3, wallMat, 8.4, 3.35, 12, true);
 
-  const steelMat = createMaterial({ color: 0x535a61, metalness: 0.65, roughness: 0.42 });
+  const steelMat = createMaterial({ color: 0x535a61, metalness: 0.68, roughness: 0.38 });
   addBox(2.6, 0.12, 2.2, steelMat, 8.4, 0.04, 13.0, false, true, true);
   addBox(2.6, 0.16, 2.2, steelMat, 8.4, 2.95, 13.0, false);
   addBox(2.6, 3.0, 0.2, steelMat, 8.4, 1.5, 14.1, true);
   addBox(0.2, 3.0, 2.2, steelMat, 7.2, 1.5, 13.0, true);
   addBox(0.2, 3.0, 2.2, steelMat, 9.6, 1.5, 13.0, true);
-  addCylinder(0.025, 0.025, 1.8, 8, createMaterial({ color: 0xc29e58, metalness: 0.78 }), 8.4, 0.95, 13.94, false).rotation.z = Math.PI / 2;
+  batcher.add({
+    geo: new T.CylinderGeometry(0.025, 0.025, 1.8, 8),
+    mat: createMaterial({ color: 0xc29e58, metalness: 0.78 }),
+    x: 8.4,
+    y: 0.95,
+    z: 13.94,
+    rz: Math.PI / 2,
+    cast: false,
+  });
 
   const garElevL = addBox(
     1.12,
     2.8,
     0.12,
-    createMaterial({ color: 0x767f88, metalness: 0.58, roughness: 0.38 }),
+    createMaterial({ color: 0x767f88, metalness: 0.62, roughness: 0.34 }),
     7.84,
     1.4,
     11.95,
@@ -131,12 +170,17 @@ export function buildGarageScene(ctx: SceneContext): SceneInitResult {
     1.12,
     2.8,
     0.12,
-    createMaterial({ color: 0x767f88, metalness: 0.58, roughness: 0.38 }),
+    createMaterial({ color: 0x767f88, metalness: 0.62, roughness: 0.34 }),
     8.96,
     1.4,
     11.95,
     true,
   );
+  const elevTrimMat = createMaterial({ color: 0x9aa4ad, metalness: 0.75, roughness: 0.25 });
+  batcher.addBox(0.14, 2.86, 0.26, elevTrimMat, 7.22, 1.43, 11.92, { cast: false });
+  batcher.addBox(0.14, 2.86, 0.26, elevTrimMat, 9.58, 1.43, 11.92, { cast: false });
+  batcher.addBox(2.5, 0.14, 0.26, elevTrimMat, 8.4, 2.84, 11.92, { cast: false });
+
   const garElevBulb = addMesh(
     new T.SphereGeometry(0.1, 8, 8),
     createMaterial({ color: 0xffc86b, emissive: 0xff9b24, emissiveIntensity: 0.6 }),
@@ -155,7 +199,7 @@ export function buildGarageScene(ctx: SceneContext): SceneInitResult {
     11.82,
     Math.PI,
   );
-  addBox(0.26, 0.4, 0.1, createMaterial({ color: 0x3b4046 }), 6.85, 1.25, 11.82, false);
+  batcher.addBox(0.26, 0.4, 0.1, createMaterial({ color: 0x3b4046 }), 6.85, 1.25, 11.82, { cast: false });
   const callBtnLed = addMesh(
     new T.SphereGeometry(0.045, 8, 8),
     createMaterial({ color: 0xff9933, emissive: 0xff6600, emissiveIntensity: 0.25 }),
@@ -165,18 +209,18 @@ export function buildGarageScene(ctx: SceneContext): SceneInitResult {
     false,
     false,
   );
-  addBox(0.22, 0.35, 0.1, createMaterial({ color: 0x3b4046 }), 7.36, 1.25, 13.0, false);
+  batcher.addBox(0.22, 0.35, 0.1, createMaterial({ color: 0x3b4046 }), 7.36, 1.25, 13.0, { cast: false });
 
   const haz = tex.hazard();
-  const rampMat = createMaterial({ color: 0x62676d, roughness: 0.85 });
+  const rampMat = createMaterial({ color: 0x62676d, normalMap: garNormal, roughness: 0.85 });
   addBox(0.35, 4.4, 6.4, wallMat, -2.55, 2.2, -13.2, true);
   addBox(0.35, 4.4, 6.4, wallMat, 2.55, 2.2, -13.2, true);
-  addBox(5.45, 0.35, 6.6, rampMat, 0, 4.6, -13.2, false).rotation.x = 0.28;
+  batcher.addBox(5.45, 0.35, 6.6, rampMat, 0, 4.6, -13.2, { rx: 0.28, cast: false });
   const rampFloor = addBox(
     4.75,
     0.22,
     6.6,
-    createMaterial({ map: tex.concrete('#6a6f75', 0.2, 'ramp_f') }),
+    createMaterial({ map: tex.concrete('#6a6f75', 0.2, 'ramp_f'), normalMap: garNormal }),
     0,
     0.85,
     -13.2,
@@ -188,15 +232,16 @@ export function buildGarageScene(ctx: SceneContext): SceneInitResult {
   for (let r = 0; r < 9; r++) {
     const rz = -10.5 - r * 0.62;
     const ry = 0.08 + r * 0.18;
-    addBox(4.2, 0.04, 0.14, createMaterial({ color: 0xd9ba43 }), 0, ry, rz, false);
+    batcher.addBox(4.2, 0.04, 0.14, createMaterial({ color: 0xd9ba43 }), 0, ry, rz, { cast: false });
   }
-  addBox(0.22, 0.45, 6.2, createMaterial({ map: haz }), -2.25, 1.15, -13.2, false).rotation.x = 0.28;
-  addBox(0.22, 0.45, 6.2, createMaterial({ map: haz }), 2.25, 1.15, -13.2, false).rotation.x = 0.28;
+  batcher.addBox(0.22, 0.45, 6.2, createMaterial({ map: haz }), -2.25, 1.15, -13.2, { rx: 0.28, cast: false });
+  batcher.addBox(0.22, 0.45, 6.2, createMaterial({ map: haz }), 2.25, 1.15, -13.2, { rx: 0.28, cast: false });
+  batcher.addBox(4.4, 0.26, 0.14, createMaterial({ map: haz }), 0, 2.65, -11.86, { cast: false });
   addBox(
     4.8,
     3.6,
     0.25,
-    createMaterial({ color: 0xc2d5df, emissive: 0x738e9c, emissiveIntensity: 0.6 }),
+    createMaterial({ color: 0xc2d5df, emissive: 0x738e9c, emissiveIntensity: 0.62 }),
     0,
     2.6,
     -16.4,
@@ -211,8 +256,8 @@ export function buildGarageScene(ctx: SceneContext): SceneInitResult {
     -11.82,
   );
 
-  const pillarMat = createMaterial({ color: 0x72767a, roughness: 0.9 });
-  const pillarHazMat = createMaterial({ map: haz, roughness: 0.75 });
+  const pillarMat = createMaterial({ color: 0x72767a, normalMap: garNormal, roughness: 0.88 });
+  const pillarHazMat = createMaterial({ map: haz, roughness: 0.72 });
   const pillarCapMat = createMaterial({ color: 0x454a50 });
   for (const [cx, cz] of [
     [-5, -4],
@@ -221,8 +266,9 @@ export function buildGarageScene(ctx: SceneContext): SceneInitResult {
     [5, 4],
   ]) {
     addBox(0.75, 2.6, 0.75, pillarMat, cx, 2.3, cz, true);
-    addBox(0.77, 1.0, 0.77, pillarHazMat, cx, 0.5, cz, false);
-    addBox(0.84, 0.14, 0.84, pillarCapMat, cx, 3.5, cz, false);
+    batcher.addBox(0.77, 1.0, 0.77, pillarHazMat, cx, 0.5, cz, { cast: false });
+    batcher.addBox(0.84, 0.14, 0.84, pillarCapMat, cx, 3.5, cz, { cast: false });
+    addContactShadow(ctx, cx, 0, cz, 1.25, 1.25, 0.38);
   }
   addSign(
     0.7,
@@ -232,13 +278,25 @@ export function buildGarageScene(ctx: SceneContext): SceneInitResult {
     1.8,
     -3.6,
   );
-  addBox(5.5, 0.08, 0.35, createMaterial({ map: haz }), 0, 0.04, 0, false);
+  batcher.addBox(5.5, 0.08, 0.35, createMaterial({ map: haz }), 0, 0.04, 0, { cast: false });
 
-  addBox(0.55, 0.36, 22, createMaterial({ color: 0x767f88, metalness: 0.55, roughness: 0.35 }), -3, 3.4, 0, false);
-  addCylinder(0.1, 0.1, 22, 8, createMaterial({ color: 0xa64432, metalness: 0.35 }), 3, 3.4, 0).rotation.x = Math.PI / 2;
-  addCylinder(0.08, 0.08, 22, 8, createMaterial({ color: 0x4f7894, metalness: 0.4 }), 3.35, 3.4, 0).rotation.x = Math.PI / 2;
-  addBox(0.65, 0.92, 0.24, createMaterial({ color: 0xa82e24, roughness: 0.4 }), 5.4, 1.35, -4, false);
-  addBox(0.42, 0.48, 0.04, createMaterial({ color: 0x99bdcf, transparent: true, opacity: 0.45 }), 5.4, 1.5, -3.87, false);
+  const redPipeMat = createMaterial({ color: 0xa64432, metalness: 0.35 });
+  batcher.addBox(0.55, 0.36, 22, createMaterial({ color: 0x767f88, metalness: 0.58, roughness: 0.32 }), -3, 3.4, 0, { cast: false });
+  batcher.add({ geo: new T.CylinderGeometry(0.1, 0.1, 22, 8), mat: redPipeMat, x: 3, y: 3.4, z: 0, rx: Math.PI / 2, cast: false });
+  batcher.add({ geo: new T.CylinderGeometry(0.08, 0.08, 22, 8), mat: createMaterial({ color: 0x4f7894, metalness: 0.4 }), x: 3.35, y: 3.4, z: 0, rx: Math.PI / 2, cast: false });
+  batcher.add({ geo: new T.TorusGeometry(0.12, 0.02, 6, 12), mat: redPipeMat, x: 3, y: 3.4, z: -2.0, ry: Math.PI / 2, cast: false });
+
+  batcher.addBox(0.65, 0.92, 0.24, createMaterial({ color: 0xa82e24, roughness: 0.38 }), 5.4, 1.35, -4, { cast: false });
+  batcher.addBox(
+    0.42,
+    0.48,
+    0.04,
+    track(new T.MeshPhysicalMaterial({ color: 0x99bdcf, transparent: true, opacity: 0.46, clearcoat: 1.0 })),
+    5.4,
+    1.5,
+    -3.87,
+    { cast: false },
+  );
 
   const sedanMain = buildSedanCar(ctx, 8.2, 0, -5.5, 0, 0x3b4d5c, true);
   buildSedanCar(ctx, -7.8, 0, -7.2, Math.PI, 0x7c858e, true);
@@ -264,7 +322,10 @@ export function buildGarageScene(ctx: SceneContext): SceneInitResult {
   };
   colliders.push(gateCol);
   addBox(0.4, 1.2, 0.4, createMaterial({ color: 0xc98b2c }), -8.7, 0.6, 2, true);
-  addBox(0.44, 0.12, 0.44, createMaterial({ color: 0x3b4046 }), -8.7, 1.24, 2, false);
+  batcher.addBox(0.44, 0.12, 0.44, createMaterial({ color: 0x3b4046 }), -8.7, 1.24, 2, { cast: false });
+  addContactShadow(ctx, -8.7, 0, 2, 0.72, 0.72, 0.35);
+
+  batcher.flush();
 
   const spawnedInElev = !!state.pendingSpawn && state.pendingSpawn.pos.z > 11.5;
   let gateUp = false;
@@ -274,6 +335,9 @@ export function buildGarageScene(ctx: SceneContext): SceneInitResult {
   let freightOpen = spawnedInElev;
   let freightRiding = false;
   let wasOutsideCabin = !spawnedInElev;
+  let elevModalOpen = false;
+  const isInCabin = () =>
+    player.pos.x > 7.25 && player.pos.x < 9.55 && player.pos.z > 12.15;
   if (spawnedInElev) {
     garElevL.position.x = 6.8;
     garElevR.position.x = 10.0;
@@ -281,7 +345,11 @@ export function buildGarageScene(ctx: SceneContext): SceneInitResult {
     syncColX(garElevR, 0.56);
   }
   updaters.push((dt, t) => {
-    const inCabin = player.pos.x > 7.25 && player.pos.x < 9.55 && player.pos.z > 12.15;
+    const inCabin = isInCabin();
+    if (!inCabin && elevModalOpen) {
+      elevModalOpen = false;
+      closeModal();
+    }
     if (!inCabin && player.pos.z < 11.6) {
       wasOutsideCabin = true;
     }
@@ -351,10 +419,11 @@ export function buildGarageScene(ctx: SceneContext): SceneInitResult {
     },
   );
   const rideGarageElevator = (target: 'backyard' | 'cave') => {
-    if (freightRiding) {
+    if (freightRiding || !isInCabin()) {
       return;
     }
     freightRiding = true;
+    elevModalOpen = false;
     closeModal();
     freightOpen = false;
     sfx.play('door');
@@ -370,7 +439,7 @@ export function buildGarageScene(ctx: SceneContext): SceneInitResult {
         if (target === 'backyard') {
           state.pendingSpawn = { pos: V(0, 1.75, -7.8), yaw: Math.PI };
           loadScene(idx);
-          showWhisper('磨砂玻璃门轻咔滑开，清晨后院的冷亮空气与青草味扑面而来。');
+          showWhisper('磨砂玻璃门轻咔滑开，清晨后院的微光与青草味扑面而来。');
         } else {
           state.pendingSpawn = { pos: V(0, 1.77, -12.1), yaw: Math.PI };
           loadScene(idx);
@@ -385,13 +454,14 @@ export function buildGarageScene(ctx: SceneContext): SceneInitResult {
     '按下轿厢楼层按键',
     '选择前往 1F 清晨后院、B4 幽深洞穴或开关门',
     () => {
-      if (freightRiding) {
+      if (freightRiding || !isInCabin()) {
         return;
       }
+      elevModalOpen = true;
       sfx.play('click');
       openModal(
         'B2 · 电梯楼层选择',
-        '这部电梯上行直达阳光清爽的博物馆后院，下行直达湿冷的 B4 幽深洞穴。请选择楼层或开关电梯门：',
+        '这部电梯上行直达博物馆后院，下行直达湿冷的 B4 幽深洞穴。请选择楼层或开关电梯门：',
         [
           { label: '前往 1F · 博物馆清晨后院', fn: () => rideGarageElevator('backyard') },
           { label: '前往 B4 · 幽深洞穴', fn: () => rideGarageElevator('cave') },
@@ -400,6 +470,7 @@ export function buildGarageScene(ctx: SceneContext): SceneInitResult {
             fn: () => {
               freightOpen = !freightOpen;
               wasOutsideCabin = false;
+              elevModalOpen = false;
               sfx.play('door');
               closeModal();
             },
@@ -408,7 +479,7 @@ export function buildGarageScene(ctx: SceneContext): SceneInitResult {
         { meta: 'B2 地下车库电梯' },
       );
     },
-    { radius: 1.4 },
+    { radius: 1.4, canInteract: isInCabin },
   );
   addInteract(
     'gar_gate',
