@@ -258,6 +258,27 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
   const barges: { grp: THREE.Group; baseX: number; phase: number }[] = [];
   const bargeHullMat = createMaterial({ color: 0x38434d, metalness: 0.45, roughness: 0.55 });
   const bargeCargoMat = createMaterial({ color: 0xc96b3b, roughness: 0.65 });
+  const bargeHullGeo = track(
+    mergePartsToGeometry([
+      { geo: new T.BoxGeometry(11.6, 1.1, 3.8), y: 0.25 },
+      { geo: new T.BoxGeometry(12.2, 0.22, 4.05), y: 0.85 },
+      { geo: new T.BoxGeometry(1.4, 0.9, 1.4), x: -5.4, y: 0.55 },
+    ]),
+  );
+  const bargeCabinGeo = track(
+    mergePartsToGeometry([
+      { geo: new T.BoxGeometry(2.4, 1.45, 2.8), y: 1.4 },
+      { geo: new T.BoxGeometry(2.7, 0.16, 3.1), y: 2.18 },
+      { geo: new T.CylinderGeometry(0.14, 0.18, 0.9, 8), x: -0.6, y: 2.65 },
+    ]),
+  );
+  const bargeCargoGeo = track(
+    mergePartsToGeometry([
+      { geo: new T.BoxGeometry(3.0, 1.15, 2.95), x: -1.6, y: 1.2 },
+      { geo: new T.BoxGeometry(3.0, 1.15, 2.95), x: 1.65, y: 1.2 },
+      { geo: new T.BoxGeometry(2.6, 0.72, 2.4), x: 0.0, y: 2.1 },
+    ]),
+  );
   for (const [bx, ph] of [
     [-448, 0.4],
     [-192, 1.2],
@@ -266,13 +287,14 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
     [576, 4.4],
   ] as [number, number][]) {
     const bg = new T.Group();
-    const hull = new T.Mesh(track(new T.BoxGeometry(11.5, 1.1, 3.8)), bargeHullMat);
-    hull.position.y = 0.25;
-    const cabin = new T.Mesh(track(new T.BoxGeometry(2.4, 1.4, 2.8)), creamPlasterMat);
-    cabin.position.set(-4.0, 1.2, 0);
-    const cargo = new T.Mesh(track(new T.BoxGeometry(6.2, 1.0, 2.9)), bargeCargoMat);
-    cargo.position.set(1.2, 1.05, 0);
-    bg.add(hull, cabin, cargo);
+    const hull = new T.Mesh(bargeHullGeo, bargeHullMat);
+    const cabin = new T.Mesh(bargeCabinGeo, creamPlasterMat);
+    cabin.position.set(-4.0, 0, 0);
+    const cabinWin = new T.Mesh(track(new T.BoxGeometry(2.48, 0.46, 2.2)), warmShopGlass);
+    cabinWin.position.set(-4.0, 1.56, 0);
+    const cargo = new T.Mesh(bargeCargoGeo, bargeCargoMat);
+    cargo.position.set(1.3, 0, 0);
+    bg.add(hull, cabin, cabinWin, cargo);
     bg.position.set(bx, 0, CITY_CANAL_Z);
     scene.add(bg);
     barges.push({ grp: bg, baseX: bx, phase: ph });
@@ -413,7 +435,7 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
       '中央城市广场 · 主干道',
       '#1a222b',
       '#f5dfb0',
-      'G 召唤厢式卡车 · Shift 氮气加速 · E 进地标',
+      'G 召唤车辆 · V 换车 · Shift 氮气加速 · E 进地标',
       false,
       4.6 / 1.28,
     ),
@@ -564,7 +586,7 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
   const brickRedMat = createMaterial({
     map: (() => {
       const t = tex.brickFacade('#8c4c3e', '#cfc4b2', 'city_br1');
-      t.repeat.set(3, 3);
+      t.repeat.set(4, 4);
       return t;
     })(),
     normalMap: tex.brickNormal('br_n1', 2.2),
@@ -573,7 +595,7 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
   const brickTanMat = createMaterial({
     map: (() => {
       const t = tex.brickFacade('#a67f58', '#ddd2be', 'city_br2');
-      t.repeat.set(3, 3);
+      t.repeat.set(4, 4);
       return t;
     })(),
     normalMap: tex.brickNormal('br_n2', 2.0),
@@ -592,64 +614,92 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
 
   const towerBodyGeo = track(
     mergePartsToGeometry([
-      { geo: new T.BoxGeometry(15.5, 4.8, 15.5), y: 2.4 },
+      { geo: new T.BoxGeometry(15.6, 4.8, 15.6), y: 2.4 },
       { geo: new T.BoxGeometry(13.6, 20.0, 13.6), y: 14.8 },
       { geo: new T.BoxGeometry(10.0, 7.6, 10.0), y: 28.6 },
+      { geo: new T.BoxGeometry(6.2, 2.6, 6.2), y: 33.7 },
     ]),
   );
   const towerTrimGeo = track(
     mergePartsToGeometry([
-      { geo: new T.BoxGeometry(16.0, 0.42, 16.0), y: 4.9 },
-      { geo: new T.BoxGeometry(14.2, 0.36, 14.2), y: 24.8 },
+      { geo: new T.BoxGeometry(16.2, 0.42, 16.2), y: 4.9 },
+      { geo: new T.BoxGeometry(14.0, 0.28, 14.0), y: 12.2 },
+      { geo: new T.BoxGeometry(14.0, 0.28, 14.0), y: 18.6 },
+      { geo: new T.BoxGeometry(14.3, 0.4, 14.3), y: 24.8 },
       { geo: new T.BoxGeometry(10.6, 0.36, 10.6), y: 32.5 },
-      { geo: new T.CylinderGeometry(0.12, 0.25, 6.8, 8), y: 35.9 },
-      { geo: new T.BoxGeometry(2.4, 1.2, 2.0), x: 2.4, y: 33.2, z: -2.2 },
+      { geo: new T.BoxGeometry(6.8, 0.3, 6.8), y: 35.1 },
+      { geo: new T.CylinderGeometry(0.11, 0.24, 6.4, 8), y: 38.2 },
+      { geo: new T.BoxGeometry(2.4, 1.2, 2.0), x: 2.6, y: 33.2, z: -2.2 },
+      { geo: new T.BoxGeometry(1.8, 0.9, 1.8), x: -2.4, y: 33.0, z: 2.2 },
+      { geo: new T.BoxGeometry(0.45, 20.0, 0.45), x: -6.85, y: 14.8, z: -6.85 },
+      { geo: new T.BoxGeometry(0.45, 20.0, 0.45), x: 6.85, y: 14.8, z: -6.85 },
+      { geo: new T.BoxGeometry(0.45, 20.0, 0.45), x: -6.85, y: 14.8, z: 6.85 },
+      { geo: new T.BoxGeometry(0.45, 20.0, 0.45), x: 6.85, y: 14.8, z: 6.85 },
     ]),
   );
 
   const aptBodyGeo = track(
     mergePartsToGeometry([
-      { geo: new T.BoxGeometry(14.8, 14.4, 11.4), y: 7.2 },
-      { geo: new T.BoxGeometry(15.4, 0.44, 12.0), y: 14.6 },
+      { geo: new T.BoxGeometry(15.2, 2.8, 11.8), y: 1.4 },
+      { geo: new T.BoxGeometry(14.8, 11.8, 11.4), y: 8.7 },
+      { geo: new T.BoxGeometry(15.5, 0.46, 12.1), y: 14.8 },
+      { geo: new T.BoxGeometry(3.4, 1.8, 2.8), x: 3.4, y: 15.8, z: 1.6 },
     ]),
   );
   const aptBalconyParts: GeoPartSpec[] = [
-    { geo: new T.CylinderGeometry(1.15, 1.15, 1.9, 12), x: -3.4, y: 15.6, z: -2.0 },
+    { geo: new T.CylinderGeometry(1.15, 1.15, 1.9, 12), x: -3.4, y: 15.8, z: -2.0 },
+    { geo: new T.BoxGeometry(15.6, 0.34, 12.2), y: 2.9 },
+    { geo: new T.BoxGeometry(3.4, 0.24, 1.6), y: 2.5, z: 6.4 },
+    { geo: new T.BoxGeometry(0.4, 14.6, 0.4), x: -7.45, y: 7.3, z: 5.75 },
+    { geo: new T.BoxGeometry(0.4, 14.6, 0.4), x: 7.45, y: 7.3, z: 5.75 },
   ];
   for (let f = 0; f < 3; f++) {
-    const fy = 4.4 + f * 3.4;
+    const fy = 4.6 + f * 3.4;
     for (const bx of [-3.8, 3.8]) {
-      aptBalconyParts.push({ geo: new T.BoxGeometry(3.8, 0.16, 1.25), x: bx, y: fy, z: 6.1 });
-      aptBalconyParts.push({ geo: new T.BoxGeometry(3.8, 0.88, 0.1), x: bx, y: fy + 0.5, z: 6.68 });
+      aptBalconyParts.push({ geo: new T.BoxGeometry(3.8, 0.16, 1.3), x: bx, y: fy, z: 6.1 });
+      aptBalconyParts.push({ geo: new T.BoxGeometry(3.8, 0.88, 0.1), x: bx, y: fy + 0.5, z: 6.7 });
+      aptBalconyParts.push({ geo: new T.BoxGeometry(0.1, 0.88, 1.25), x: bx - 1.85, y: fy + 0.5, z: 6.1 });
+      aptBalconyParts.push({ geo: new T.BoxGeometry(0.1, 0.88, 1.25), x: bx + 1.85, y: fy + 0.5, z: 6.1 });
     }
   }
   const aptTrimGeo = track(mergePartsToGeometry(aptBalconyParts));
 
   const cafeBodyGeo = track(
     mergePartsToGeometry([
-      { geo: new T.BoxGeometry(12.2, 4.4, 10.2), y: 2.2 },
-      { geo: new T.BoxGeometry(11.4, 5.0, 9.6), y: 6.9 },
+      { geo: new T.BoxGeometry(12.4, 4.4, 10.4), y: 2.2 },
+      { geo: new T.BoxGeometry(11.6, 5.0, 9.6), y: 6.9 },
+      { geo: new T.BoxGeometry(0.42, 9.2, 0.42), x: -6.1, y: 4.6, z: 5.1 },
+      { geo: new T.BoxGeometry(0.42, 9.2, 0.42), x: 6.1, y: 4.6, z: 5.1 },
+      { geo: new T.BoxGeometry(0.42, 9.2, 0.42), x: 0, y: 4.6, z: 5.1 },
     ]),
   );
   const cafeRoofGeo = track(
     mergePartsToGeometry([
-      { geo: new T.BoxGeometry(12.6, 0.42, 10.6), y: 9.6 },
-      { geo: new T.BoxGeometry(10.2, 0.24, 2.3), y: 3.75, z: 5.95, rx: 0.28 },
+      { geo: new T.BoxGeometry(12.8, 0.44, 10.8), y: 9.6 },
+      { geo: new T.BoxGeometry(10.6, 0.22, 2.5), y: 3.75, z: 6.0, rx: 0.28 },
+      { geo: new T.BoxGeometry(0.14, 0.14, 2.2), x: -4.8, y: 3.3, z: 5.8, rx: -0.45 },
+      { geo: new T.BoxGeometry(0.14, 0.14, 2.2), x: 4.8, y: 3.3, z: 5.8, rx: -0.45 },
+      { geo: new T.BoxGeometry(8.8, 0.82, 0.28), y: 4.75, z: 5.28 },
     ]),
   );
   const cafeGlassGeo = track(
     mergePartsToGeometry([
-      { geo: new T.BoxGeometry(9.2, 2.5, 0.16), y: 1.65, z: 5.15 },
-      { geo: new T.BoxGeometry(1.7, 2.0, 0.14), x: -3.2, y: 6.7, z: 4.84 },
-      { geo: new T.BoxGeometry(1.7, 2.0, 0.14), x: 0, y: 6.7, z: 4.84 },
-      { geo: new T.BoxGeometry(1.7, 2.0, 0.14), x: 3.2, y: 6.7, z: 4.84 },
+      { geo: new T.BoxGeometry(9.2, 2.5, 0.16), y: 1.65, z: 5.22 },
+      { geo: new T.BoxGeometry(1.7, 2.0, 0.14), x: -3.2, y: 6.7, z: 4.86 },
+      { geo: new T.BoxGeometry(1.7, 2.0, 0.14), x: 0, y: 6.7, z: 4.86 },
+      { geo: new T.BoxGeometry(1.7, 2.0, 0.14), x: 3.2, y: 6.7, z: 4.86 },
     ]),
   );
 
   const warehouseBodyGeo = track(
     mergePartsToGeometry([
       { geo: new T.BoxGeometry(22.0, 7.6, 15.0), y: 3.8 },
-      { geo: new T.BoxGeometry(22.8, 0.55, 15.8), y: 7.85 },
+      { geo: new T.BoxGeometry(22.9, 0.56, 15.9), y: 7.86 },
+      { geo: new T.BoxGeometry(16.0, 1.2, 8.2), y: 8.6 },
+      { geo: new T.CylinderGeometry(0.55, 0.65, 1.4, 10), x: -5.5, y: 9.5, z: -2.5 },
+      { geo: new T.CylinderGeometry(0.55, 0.65, 1.4, 10), x: 5.5, y: 9.5, z: -2.5 },
+      { geo: new T.BoxGeometry(4.2, 4.2, 0.4), x: -5.4, y: 2.1, z: 7.55 },
+      { geo: new T.BoxGeometry(4.2, 4.2, 0.4), x: 5.4, y: 2.1, z: 7.55 },
     ]),
   );
 
@@ -770,32 +820,43 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
   addInstancedMeshes(ctx, cafeGlassGeo, warmShopGlass, cafeList, false, false);
   addInstancedMeshes(ctx, warehouseBodyGeo, warehouseCorrugatedMat, warehouseList, false, true);
 
-  const farSkyGeoHi = track(new T.BoxGeometry(28, 64, 28));
-  const farSkyGeoLo = track(new T.BoxGeometry(28, 64, 28));
+  const farSkyGeo = track(
+    mergePartsToGeometry([
+      { geo: new T.BoxGeometry(30, 14, 30), y: 7 },
+      { geo: new T.BoxGeometry(24, 38, 24), y: 33 },
+      { geo: new T.BoxGeometry(16, 14, 16), y: 59 },
+      { geo: new T.CylinderGeometry(0.3, 0.6, 10, 6), y: 71 },
+    ]),
+  );
   const farSkyMat = createMaterial({ color: 0x8ea0b2, roughness: 0.72, metalness: 0.18 });
+  const farSkyTransforms: InstanceTransform[] = [];
   for (let side = 0; side < 4; side++) {
     for (let p = -640; p <= 640; p += 160) {
       const fx = side === 0 ? -790 : side === 1 ? 790 : p;
       const fz = side === 2 ? -790 : side === 3 ? 790 : p;
       const h = 0.7 + ((Math.abs(p) / 160 + side) % 4) * 0.28;
-      const lod = new T.LOD();
-      const hi = new T.Mesh(farSkyGeoHi, farSkyMat);
-      const lo = new T.Mesh(farSkyGeoLo, farSkyMat);
-      lod.addLevel(hi, 0);
-      lod.addLevel(lo, 280);
-      lod.position.set(fx, 32 * h, fz);
-      lod.scale.set(1, h, 1);
-      scene.add(lod);
+      farSkyTransforms.push({ x: fx, y: 0, z: fz, ry: side * 0.4, sy: h });
     }
   }
+  addInstancedMeshes(ctx, farSkyGeo, farSkyMat, farSkyTransforms, false, false);
 
   const hillGeo = track(new T.ConeGeometry(95, 34, 8));
   const hillMat = createMaterial({ color: 0x628056, roughness: 0.94 });
+  const hillTransforms: InstanceTransform[] = [];
   for (let a = 0; a < 16; a++) {
     const ang = (a / 16) * Math.PI * 2;
     const hr = 815 + (a % 3) * 35;
-    addMesh(hillGeo, hillMat, Math.cos(ang) * hr, 14, Math.sin(ang) * hr, false, false);
+    hillTransforms.push({
+      x: Math.cos(ang) * hr,
+      y: 14,
+      z: Math.sin(ang) * hr,
+      ry: ang,
+      sx: 0.92 + (a % 3) * 0.16,
+      sy: 0.85 + (a % 4) * 0.14,
+      sz: 0.92 + (a % 3) * 0.16,
+    });
   }
+  addInstancedMeshes(ctx, hillGeo, hillMat, hillTransforms, false, false);
 
   const soundWallMat = createMaterial({ color: 0x6d7982, roughness: 0.72 });
   batcher.addBox(1500, 3.2, 1.4, soundWallMat, 0, 1.6, -736, { cast: false });
@@ -918,6 +979,7 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
 
   addBox(13.6, 11.4, 13.6, concMat, -64, 5.8, -192, true);
   batcher.addBox(14.4, 0.46, 14.4, darkMetal, -64, 11.7, -192, { cast: false });
+  batcher.addBox(13.8, 0.34, 13.8, darkMetal, -64, 6.2, -192, { cast: false });
   batcher.addBox(2.2, 2.2, 2.2, concMat, -62, 12.6, -190, { cast: false });
   const miniFan = addMesh(
     new T.TorusGeometry(0.95, 0.16, 10, 22),
@@ -932,6 +994,7 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
 
   addBox(13.8, 22.0, 13.8, winMatB, -64, 11.1, -64, true);
   batcher.addBox(14.5, 0.48, 14.5, darkMetal, -64, 22.3, -64, { cast: false });
+  batcher.addBox(14.1, 0.3, 14.1, darkMetal, -64, 11.4, -64, { cast: false });
   batcher.addBox(5.8, 0.26, 2.6, darkMetal, -64, 3.8, -56.2, { cast: false });
   batcher.addBox(4.8, 3.4, 0.18, glassBlue, -64, 1.8, -56.9, { cast: false });
   batcher.add({ geo: new T.CylinderGeometry(0.1, 0.2, 4.6, 10), mat: darkMetal, x: -64, y: 24.4, z: -64, cast: false });
@@ -939,6 +1002,9 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
 
   addBox(15.6, 8.2, 14.2, creamPlasterMat, 64, 4.2, -64, true);
   batcher.addBox(16.2, 0.78, 3.4, canopyWineMat, 64, 5.9, -56.4, { cast: false });
+  batcher.addBox(0.32, 5.6, 0.32, darkMetal, 57.6, 2.8, -56.8, { cast: false });
+  batcher.addBox(0.32, 5.6, 0.32, darkMetal, 70.4, 2.8, -56.8, { cast: false });
+  batcher.addBox(9.6, 3.2, 0.22, warmShopGlass, 64, 1.8, -56.85, { cast: false });
   batcher.add({ geo: new T.CylinderGeometry(2.3, 2.3, 0.7, 20), mat: createMaterial({ color: 0xd99b4e }), x: 64, y: 8.7, z: -64, cast: false });
   batcher.add({ geo: new T.CylinderGeometry(2.4, 2.4, 0.36, 20), mat: createMaterial({ color: 0x6b321e }), x: 64, y: 9.25, z: -64, cast: false });
   batcher.add({ geo: new T.CylinderGeometry(2.34, 2.34, 0.48, 20), mat: createMaterial({ color: 0xe6ad5c }), x: 64, y: 9.65, z: -64, cast: false });
@@ -946,7 +1012,11 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
 
   const hospMat = createMaterial({ color: 0xe8efed, roughness: 0.55 });
   addBox(15.6, 9.2, 13.4, hospMat, 192, 4.7, -192, true);
+  batcher.addBox(16.0, 0.38, 13.8, concMat, 192, 9.4, -192, { cast: false });
+  batcher.add({ geo: new T.CylinderGeometry(3.6, 3.6, 0.08, 20), mat: darkMetal, x: 192, y: 9.64, z: -192, cast: false });
   batcher.addBox(5.2, 0.24, 2.4, darkMetal, 192, 3.9, -184.4, { cast: false });
+  batcher.addBox(0.28, 3.7, 0.28, darkMetal, 189.8, 1.9, -183.4, { cast: false });
+  batcher.addBox(0.28, 3.7, 0.28, darkMetal, 194.2, 1.9, -183.4, { cast: false });
   batcher.addBox(2.8, 3.6, 0.36, createMaterial({ color: 0x697d85, metalness: 0.48 }), 192, 1.9, -185.1, { cast: false });
   batcher.addBox(0.5, 1.85, 0.18, createMaterial({ color: 0xc93b32 }), 192, 5.8, -185.2, { cast: false });
   batcher.addBox(1.85, 0.5, 0.18, createMaterial({ color: 0xc93b32 }), 192, 5.8, -185.2, { cast: false });
@@ -954,11 +1024,15 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
 
   addBox(20.0, 5.8, 13.0, createMaterial({ color: 0xe3e9ee }), 320, 3.0, -192, true);
   batcher.addBox(6.4, 5.0, 6.4, glassBlue, 312, 8.2, -192, { cast: false });
+  batcher.addBox(6.8, 0.36, 6.8, darkMetal, 312, 10.8, -192, { cast: false });
+  batcher.add({ geo: new T.CylinderGeometry(0.14, 0.22, 2.2, 8), mat: darkMetal, x: 312, y: 12.0, z: -192, cast: false });
   const jetBodyMat = track(new T.MeshPhysicalMaterial({ color: 0xf4f6f8, roughness: 0.22, clearcoat: 0.85 }));
   const jetWingMat = createMaterial({ color: 0x245682, roughness: 0.32, metalness: 0.28 });
   batcher.add({ geo: new T.CylinderGeometry(0.68, 0.68, 8.6, 18), mat: jetBodyMat, x: 322, y: 7.9, z: -185, rx: Math.PI / 2, cast: false });
   batcher.add({ geo: new T.ConeGeometry(0.68, 1.65, 18), mat: jetBodyMat, x: 322, y: 7.9, z: -180.0, rx: Math.PI / 2, cast: false });
   batcher.addBox(10.2, 0.2, 2.3, jetWingMat, 322, 7.8, -185, { cast: false });
+  batcher.add({ geo: new T.CylinderGeometry(0.32, 0.32, 1.4, 12), mat: darkMetal, x: 319.4, y: 7.42, z: -184.4, rx: Math.PI / 2, cast: false });
+  batcher.add({ geo: new T.CylinderGeometry(0.32, 0.32, 1.4, 12), mat: darkMetal, x: 324.6, y: 7.42, z: -184.4, rx: Math.PI / 2, cast: false });
   batcher.addBox(0.2, 2.0, 1.6, jetWingMat, 322, 9.0, -188.6, { cast: false });
   registerLandmark('airport', '机场登机玻璃门', '03号登机口 · 毗邻医院', 0x99d1f0, 320, -172, 3.5, 0);
 
@@ -1020,6 +1094,9 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
   addBox(11.6, 6.0, 11.6, createMaterial({ color: 0xebe4d5 }), 192, 3.1, 64, true);
   batcher.add({ geo: new T.ConeGeometry(8.4, 3.9, 4), mat: roofClayMat, x: 192, y: 8.1, z: 64, ry: Math.PI / 4, cast: false });
   batcher.addBox(2.0, 2.4, 0.22, createMaterial({ color: 0xf2e5b8 }), 192, 2.5, 58.1, { cast: false });
+  batcher.addBox(8.6, 0.22, 2.4, timberMat, 192, 3.4, 57.2, { cast: false });
+  batcher.addBox(0.2, 3.3, 0.2, timberMat, 188.2, 1.7, 56.2, { cast: false });
+  batcher.addBox(0.2, 3.3, 0.2, timberMat, 195.8, 1.7, 56.2, { cast: false });
   registerLandmark('studio', '小画室', '地铁东口旁画架工坊', 0x5d8ec7, 192, 44, 3.5, 0);
 
   addBox(13.2, 8.2, 13.2, createMaterial({ map: tex.concrete('#484c52', 0.2, 'lm_zig') }), -64, 4.2, 448, true);
@@ -1036,8 +1113,11 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
   registerLandmark('park_lot', '小区林荫停车场', '香樟树荫 · 毗邻车库', 0x8cc775, -172, 64, 3.5, Math.PI / 2);
 
   addBox(13.6, 4.6, 12.8, createMaterial({ color: 0x5a6066 }), -320, 2.4, 64, true);
+  batcher.addBox(14.2, 0.38, 13.4, darkMetal, -320, 4.8, 64, { cast: false });
   batcher.addBox(8.8, 3.0, 0.28, createMaterial({ color: 0x16191e }), -320, 1.6, 57.5, { cast: false });
   batcher.addBox(8.2, 0.28, 0.24, createMaterial({ map: tex.hazard('lm_gar_h') }), -320, 2.1, 54.8, { cast: false });
+  batcher.add({ geo: new T.CylinderGeometry(0.14, 0.16, 1.1, 8), mat: coneMat, x: -324.4, y: 0.55, z: 54.8, cast: false });
+  batcher.add({ geo: new T.CylinderGeometry(0.14, 0.16, 1.1, 8), mat: coneMat, x: -315.6, y: 0.55, z: 54.8, cast: false });
   registerLandmark('garage', '地下车库', 'B2 电梯与坡道 · 邻停车场', 0xc7b588, -320, 44, 3.5, 0);
 
   const rockLMMat = createMaterial({
@@ -1134,6 +1214,6 @@ export function buildMiniatureCityScene(ctx: SceneContext): SceneInitResult {
   return {
     pos: V(0, 1.65, 24.5),
     yaw: 0,
-    whisper: '欢迎来到城市街道！按 [G] 召唤重型厢式卡车，按住 [Shift] 氮气全速飞驰、撞飞路灯、翻越运河大桥，走进地标光环按 [E] 进入现场。',
+    whisper: '欢迎来到城市街道！可选卡车/跑车/越野三种载具，按 [V] 换车、[G] 召唤、按住 [Shift] 氮气全速飞驰，走进地标光环按 [E] 进入现场。',
   };
 }

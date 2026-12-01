@@ -615,12 +615,25 @@ export class SoundFX {
       tone(520, 0.22, 'sine', 0.05, 680);
     } else if (type === 'click') {
       tone(1040, 0.04, 'sine', 0.05, 760);
-    } else if (type === 'ignition') {
+    } else if (type === 'ignition' || type === 'ignition_truck') {
       tone(64, 0.26, 'sawtooth', 0.07, 118);
       window.setTimeout(() => tone(92, 0.22, 'triangle', 0.05, 74), 120);
-    } else if (type === 'horn') {
+    } else if (type === 'ignition_coupe') {
+      tone(115, 0.16, 'sawtooth', 0.065, 290);
+      window.setTimeout(() => tone(190, 0.24, 'sawtooth', 0.055, 138), 95);
+    } else if (type === 'ignition_offroad') {
+      tone(52, 0.28, 'sawtooth', 0.08, 108);
+      tone(78, 0.28, 'triangle', 0.05, 140);
+      window.setTimeout(() => tone(86, 0.2, 'sawtooth', 0.045, 68), 130);
+    } else if (type === 'horn' || type === 'horn_truck') {
       tone(215, 0.28, 'sawtooth', 0.055);
       tone(272, 0.28, 'sawtooth', 0.045);
+    } else if (type === 'horn_coupe') {
+      tone(415, 0.22, 'triangle', 0.05);
+      tone(523, 0.22, 'sine', 0.045);
+    } else if (type === 'horn_offroad') {
+      tone(265, 0.26, 'sawtooth', 0.055);
+      tone(334, 0.26, 'triangle', 0.045);
     } else if (type === 'crash') {
       tone(145, 0.26, 'sawtooth', 0.11, 46);
       tone(420, 0.18, 'square', 0.065, 160);

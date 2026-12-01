@@ -61,11 +61,14 @@ export type PerfMode = 'high' | 'fast';
 export type TouchMode = 'auto' | '1' | '0';
 export type PanelId = 'col' | 'set' | 'ach' | null;
 export type TruckGear = 'P' | 'R' | 'N' | 'D';
+export type VehicleType = 'truck' | 'coupe' | 'offroad';
 
 export interface VehicleHudState {
   inCity: boolean;
   summoned: boolean;
   driving: boolean;
+  vehicleType: VehicleType;
+  vehicleName: string;
   speedKmh: number;
   gear: TruckGear;
   steerDeg: number;
@@ -194,6 +197,7 @@ export interface SharedGameState {
   paused: boolean;
   pendingSpawn: SpawnPoint | null;
   immersive: boolean;
+  vehicleType: VehicleType;
 }
 
 export interface EngineCallbacks {
@@ -229,6 +233,7 @@ export interface EngineCallbacks {
 export interface GameEngineHandle {
   loadScene: (idx: number) => void;
   enterCityHub: (focusSceneId?: SceneId) => void;
+  selectVehicle: (vehicleType: VehicleType) => void;
   summonTruck: () => void;
   toggleDrive: () => void;
   honkTruck: () => void;

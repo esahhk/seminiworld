@@ -1,7 +1,15 @@
 import type { RefObject } from 'react';
 import { ACHIEVEMENTS } from '../data/achievements';
 import { SCENES_META } from '../data/scenesMeta';
-import type { AchievementDef, HudScoreState, PanelId, TruckGear, VehicleHudState } from '../types/game';
+import { VEHICLE_ORDER, VEHICLE_SPECS } from '../engine/vehiclePhysics';
+import type {
+  AchievementDef,
+  HudScoreState,
+  PanelId,
+  TruckGear,
+  VehicleHudState,
+  VehicleType,
+} from '../types/game';
 
 interface HudOverlayProps {
   sceneIdx: number;
@@ -22,6 +30,7 @@ interface HudOverlayProps {
   onPrevScene: () => void;
   onNextScene: () => void;
   onEnterCity: () => void;
+  onSelectVehicle: (vt: VehicleType) => void;
   onSummonTruck: () => void;
   onToggleDrive: () => void;
   onHonkTruck: () => void;
@@ -62,6 +71,7 @@ export function HudOverlay({
   onPrevScene,
   onNextScene,
   onEnterCity,
+  onSelectVehicle,
   onSummonTruck,
   onToggleDrive,
   onHonkTruck,
@@ -77,6 +87,7 @@ export function HudOverlay({
 }: HudOverlayProps) {
   const visibleTotal = SCENES_META.filter((m) => !m.hidden).length;
   const isHiddenScene = Boolean(SCENES_META[sceneIdx]?.hidden);
+  const activeSpec = VEHICLE_SPECS[vehicle.vehicleType] ?? VEHICLE_SPECS.truck;
   const steerPct = Math.max(-44, Math.min(44, (vehicle.steerDeg / 420) * 44));
 
   return (
@@ -192,7 +203,7 @@ export function HudOverlay({
           </button>
         </div>
 
-        <div id="reticle" className={promptHit ? 'hit' : ''} />
+        {!vehicle.driving && <div id="reticle" className={promptHit ? 'hit' : ''} />}
         <div
           id="prompt"
           role="button"
@@ -220,6 +231,27 @@ export function HudOverlay({
 
         {inCity && !vehicle.driving && (
           <div id="city-dock">
+            <div className="veh-switch" role="group" aria-label="选择驾驶载具">
+              {VEHICLE_ORDER.map((vt) => {
+                const sp = VEHICLE_SPECS[vt];
+                const isSelected = vehicle.vehicleType === vt;
+                return (
+                  <button
+                    key={vt}
+                    type="button"
+                    id={`btn-veh-${vt}`}
+                    className={`veh-chip${isSelected ? ' on' : ''}`}
+                    title={sp.tag}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelectVehicle(vt);
+                    }}
+                  >
+                    {sp.shortName}
+                  </button>
+                );
+              })}
+            </div>
             <button
               type="button"
               className="btn dock-btn"
@@ -229,7 +261,9 @@ export function HudOverlay({
                 onSummonTruck();
               }}
             >
-              {vehicle.summoned ? '重新召唤卡车 [G]' : '召唤厢式卡车 [G]'}
+              {vehicle.summoned
+                ? `重召${activeSpec.shortName} [G]`
+                : `召唤${activeSpec.shortName} [G]`}
             </button>
             <button
               type="button"
@@ -307,6 +341,29 @@ export function HudOverlay({
             </div>
 
             <div className="cockpit-telemetry">
+              <div className="cockpit-veh-bar">
+                <span className="cockpit-veh-name" id="cab-veh-name" title={activeSpec.tag}>
+                  {activeSpec.name}
+                </span>
+                <div className="cab-veh-tabs" role="group" aria-label="切换载具">
+                  {VEHICLE_ORDER.map((vt) => {
+                    const sp = VEHICLE_SPECS[vt];
+                    const isSelected = vehicle.vehicleType === vt;
+                    return (
+                      <button
+                        key={vt}
+                        type="button"
+                        id={`btn-cab-veh-${vt}`}
+                        className={`cab-veh-btn${isSelected ? ' on' : ''}`}
+                        title={`${sp.name} · ${sp.tag} (V)`}
+                        onClick={() => onSelectVehicle(vt)}
+                      >
+                        {sp.shortName}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
               <div className="telemetry-head">
                 <div className="speed-block" id="truck-speed">
                   <span className="speed-num">{vehicle.speedKmh}</span>
@@ -455,9 +512,9 @@ export function HudOverlay({
 
         <div id="subbar">
           {vehicle.driving
-            ? 'W/S 油门与刹车倒车 · A/D 转向 · Shift 氮气加速 · 空格手刹漂移 · 1~4 切挡 · E 下车'
+            ? 'W/S 油门刹车 · A/D 转向 · Shift 氮气 · 空格漂移 · V 换车 · 1~4 切挡 · E 下车'
             : inCity
-              ? 'WASD 移动 · G 召唤厢式卡车 · E 进建筑或上车 · F 沉浸 · [ ] 切景'
+              ? 'WASD 移动 · V 换车 · G 召唤 · E 进建筑或上车 · F 沉浸 · [ ] 切景'
               : 'WASD 移动 · Shift 加速 · 空格跳跃 · 鼠标环视 · E 互动 · F 沉浸 · [ ] 切景'}
         </div>
       </div>

@@ -19,6 +19,7 @@ import type {
   SharedGameState,
   SurfaceType,
   TruckGear,
+  VehicleType,
 } from '../types/game';
 import {
   computeMovementDelta,
@@ -35,10 +36,12 @@ import {
   type KnockableStreetlamp,
 } from './streetlampPhysics';
 import { createTexCache, type TexCache } from './texCache';
-import { buildBoxTruckModel, type BoxTruckRig } from './truckModel';
+import { buildVehicleModel, type BoxTruckRig } from './truckModel';
 import {
+  VEHICLE_ORDER,
   createTruckState,
   findTruckSummonPose,
+  getVehicleSpec,
   stepTruckPhysics,
   type TruckState,
 } from './vehiclePhysics';
@@ -231,6 +234,7 @@ export function createGameEngine(opts: GameEngineInitOptions): GameEngineHandle 
 
   let truckState: TruckState | null = null;
   let truckRig: BoxTruckRig | null = null;
+  let vehicleRigs: Partial<Record<VehicleType, BoxTruckRig>> = {};
   let truckBoardInter: Interactable | null = null;
   let driving = false;
   let chaseYawOff = 0;
@@ -243,6 +247,8 @@ export function createGameEngine(opts: GameEngineInitOptions): GameEngineHandle 
   let driveTurbo = false;
   let parkedGasWarnMs = 0;
   let citySunLight: THREE.DirectionalLight | null = null;
+  let lastSunX = 99999;
+  let lastSunZ = 99999;
 
   let targetInter: Interactable | null = null;
   let lastPromptHit = false;
@@ -511,15 +517,19 @@ export function createGameEngine(opts: GameEngineInitOptions): GameEngineHandle 
       return;
     }
     lastVehEmitMs = now;
+    const activeType: VehicleType = truckState?.vehicleType ?? state.vehicleType ?? 'truck';
+    const spec = getVehicleSpec(activeType);
     const speed = truckState ? truckState.speed : 0;
     const speedKmh = Math.round(Math.abs(speed) * 3.6);
     const gear: TruckGear = driving && truckState ? truckState.gear : 'P';
-    const steerDeg = truckState ? Math.round((-truckState.steerAngle / 0.64) * 420) : 0;
+    const steerDeg = truckState ? Math.round((-truckState.steerAngle / spec.maxSteerBase) * 420) : 0;
     const hbActive = Boolean(keys['Space']) || handbrakeHeld;
     callbacksRef.current.onVehicleState({
       inCity: state.inCity,
       summoned: truckState !== null,
       driving,
+      vehicleType: activeType,
+      vehicleName: spec.name,
       speedKmh,
       gear,
       steerDeg,
@@ -773,6 +783,7 @@ export function createGameEngine(opts: GameEngineInitOptions): GameEngineHandle 
     updaters = [];
     truckState = null;
     truckRig = null;
+    vehicleRigs = {};
     truckBoardInter = null;
     driving = false;
     handbrakeHeld = false;
@@ -781,11 +792,15 @@ export function createGameEngine(opts: GameEngineInitOptions): GameEngineHandle 
     driveBrake = false;
     driveTurbo = false;
     citySunLight = null;
+    lastSunX = 99999;
+    lastSunZ = 99999;
     state.zoomActive = false;
   }
 
   function setupShadows(wideCity = false): void {
     citySunLight = null;
+    lastSunX = 99999;
+    lastSunZ = 99999;
     scene.traverse((obj) => {
       const light = obj as THREE.DirectionalLight;
       if (light.isDirectionalLight && light.castShadow) {
@@ -907,6 +922,85 @@ export function createGameEngine(opts: GameEngineInitOptions): GameEngineHandle 
     }
   }
 
+  function ensureVehicleRig(vt: VehicleType): BoxTruckRig {
+    const existing = vehicleRigs[vt];
+    if (existing) {
+      if (!existing.group.parent) {
+        scene.add(existing.group);
+      }
+      return existing;
+    }
+    const spec = getVehicleSpec(vt);
+    const rig = buildVehicleModel(vt, track, tex!);
+    const shMat = createMaterial({
+      map: tex!.radialShadow(),
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.85,
+      roughness: 1,
+      depthWrite: false,
+    });
+    const shPlane = new THREE.Mesh(
+      track(new THREE.PlaneGeometry(spec.shadowWidth, spec.shadowLength)),
+      shMat,
+    );
+    shPlane.rotation.x = -Math.PI / 2;
+    shPlane.position.set(0, 0.025, 0);
+    rig.group.add(shPlane);
+    rig.group.visible = false;
+    scene.add(rig.group);
+    vehicleRigs[vt] = rig;
+    return rig;
+  }
+
+  function activateVehicleRig(vt: VehicleType): BoxTruckRig {
+    for (const k of VEHICLE_ORDER) {
+      const r = vehicleRigs[k];
+      if (r) {
+        r.group.visible = false;
+      }
+    }
+    const rig = ensureVehicleRig(vt);
+    rig.group.visible = true;
+    truckRig = rig;
+    return rig;
+  }
+
+  function selectVehicle(vehicleType: VehicleType): void {
+    if (!ready || !tex || !alive) {
+      return;
+    }
+    const changed = state.vehicleType !== vehicleType;
+    state.vehicleType = vehicleType;
+    const spec = getVehicleSpec(vehicleType);
+    if (!state.inCity) {
+      emitVehicleState(true);
+      return;
+    }
+    if (!truckState) {
+      summonTruck();
+      return;
+    }
+    activateVehicleRig(vehicleType);
+    truckState = {
+      ...truckState,
+      vehicleType,
+      pitch: 0,
+      roll: 0,
+      speed: Math.max(-spec.maxRev, Math.min(spec.maxTurbo, truckState.speed)),
+    };
+    if (truckBoardInter) {
+      truckBoardInter.label = '驾驶' + spec.shortName;
+      truckBoardInter.hint = spec.name + ' · H鸣笛';
+    }
+    applyTruckVisuals();
+    emitVehicleState(true);
+    if (changed) {
+      sfx.play('ignition_' + vehicleType);
+      callbacksRef.current.onWhisper(`已切换载具：${spec.name}（${spec.tag}）`, 3200);
+    }
+  }
+
   function summonTruck(): void {
     if (!ready || !tex || !alive) {
       return;
@@ -914,6 +1008,8 @@ export function createGameEngine(opts: GameEngineInitOptions): GameEngineHandle 
     if (!state.inCity) {
       enterCityHub();
     }
+    const vt = state.vehicleType ?? 'truck';
+    const spec = getVehicleSpec(vt);
     const pose = findTruckSummonPose(
       player.pos.x,
       player.pos.z,
@@ -924,39 +1020,27 @@ export function createGameEngine(opts: GameEngineInitOptions): GameEngineHandle 
       colliderGrid,
       (x, z) => heightFn(x, z, 0),
     );
-    if (!truckRig) {
-      truckRig = buildBoxTruckModel(track, tex);
-      const shMat = createMaterial({
-        map: tex.radialShadow(),
-        color: 0xffffff,
-        transparent: true,
-        opacity: 0.85,
-        roughness: 1,
-        depthWrite: false,
-      });
-      const shPlane = new THREE.Mesh(track(new THREE.PlaneGeometry(3.6, 7.6)), shMat);
-      shPlane.rotation.x = -Math.PI / 2;
-      shPlane.position.set(0, 0.025, 0);
-      truckRig.group.add(shPlane);
-      scene.add(truckRig.group);
-    }
-    truckState = createTruckState(pose.x, pose.z, pose.yaw);
+    activateVehicleRig(vt);
+    truckState = createTruckState(pose.x, pose.z, pose.yaw, 'P', vt);
     truckState.y = heightFn(pose.x, pose.z, 0);
     if (!truckBoardInter) {
       truckBoardInter = addInteract(
         'city_truck_board',
         V(pose.x, truckState.y + 1.4, pose.z),
-        '驾驶厢式卡车',
-        '载具代步 · H鸣笛',
+        '驾驶' + spec.shortName,
+        spec.name + ' · H鸣笛',
         () => {
           toggleDrive();
         },
         { radius: 3.8 },
       );
+    } else {
+      truckBoardInter.label = '驾驶' + spec.shortName;
+      truckBoardInter.hint = spec.name + ' · H鸣笛';
     }
     applyTruckVisuals();
-    sfx.play('ignition');
-    callbacksRef.current.onWhisper('厢式卡车已驶抵路旁！靠近车头按 [E] 或点击「上车驾驶」。', 3800);
+    sfx.play('ignition_' + vt);
+    callbacksRef.current.onWhisper(`${spec.name}已驶抵路旁！靠近车头按 [E] 或点击「上车驾驶」（${spec.tag}）。`, 3800);
     emitVehicleState(true);
   }
 
@@ -970,6 +1054,7 @@ export function createGameEngine(opts: GameEngineInitOptions): GameEngineHandle 
     if (!truckState) {
       return;
     }
+    const spec = getVehicleSpec(truckState.vehicleType);
     if (!driving) {
       driving = true;
       if (truckState.gear === 'P') {
@@ -978,15 +1063,15 @@ export function createGameEngine(opts: GameEngineInitOptions): GameEngineHandle 
       chaseYawOff = 0;
       chasePitchOff = 0.24;
       _chaseCamPos.set(
-        truckState.x + Math.sin(truckState.yaw) * 9.5,
-        truckState.y + 4.9,
-        truckState.z + Math.cos(truckState.yaw) * 9.5,
+        truckState.x + Math.sin(truckState.yaw) * spec.camDistBase,
+        truckState.y + spec.camHeight + 0.9,
+        truckState.z + Math.cos(truckState.yaw) * spec.camDistBase,
       );
       clearHover();
-      sfx.play('ignition');
+      sfx.play('ignition_' + truckState.vehicleType);
       awardAchievement('city_truck');
       callbacksRef.current.onWhisper(
-        '已进入驾驶室：W/S 油门与刹车倒车 · A/D 转向 · Shift 氮气加速 · 空格手刹漂移 · E 下车',
+        `已进入${spec.name}：W/S 油门刹车 · A/D 转向 · Shift 氮气 · 空格漂移 · V 换车 · E 下车`,
         4400,
       );
     } else {
@@ -1053,7 +1138,7 @@ export function createGameEngine(opts: GameEngineInitOptions): GameEngineHandle 
       return;
     }
     sfx.resume();
-    sfx.play('horn');
+    sfx.play('horn_' + truckState.vehicleType);
   }
 
   function loadScene(idx: number): void {
@@ -1246,6 +1331,11 @@ export function createGameEngine(opts: GameEngineInitOptions): GameEngineHandle 
     if (e.code === 'KeyG' && !e.repeat && state.inCity) {
       e.preventDefault();
       summonTruck();
+    }
+    if (e.code === 'KeyV' && !e.repeat && state.inCity) {
+      e.preventDefault();
+      const idx = VEHICLE_ORDER.indexOf(state.vehicleType ?? 'truck');
+      selectVehicle(VEHICLE_ORDER[(idx + 1) % VEHICLE_ORDER.length]);
     }
     if (e.code === 'KeyH' && !e.repeat && state.inCity && truckState) {
       e.preventDefault();
@@ -1634,6 +1724,7 @@ export function createGameEngine(opts: GameEngineInitOptions): GameEngineHandle 
         player.pos.set(truckState.x, truckState.y + 1.85, truckState.z);
         player.yaw = truckState.yaw;
 
+        const spec = getVehicleSpec(truckState.vehicleType);
         const absSpeed = Math.abs(truckState.speed);
         if (!dragging && absSpeed > 1.2) {
           chaseYawOff *= Math.exp(-3.2 * dt);
@@ -1642,8 +1733,10 @@ export function createGameEngine(opts: GameEngineInitOptions): GameEngineHandle 
           absSpeed > 4.0 ? truckState.yaw - truckState.driftAngle * 0.35 : truckState.yaw;
         const camYaw = leadAngle + chaseYawOff;
         const camDist =
-          9.0 + Math.min(4.2, absSpeed * 0.085) + (truckState.turbo ? 1.1 : 0);
-        const camHeight = truckState.y + 3.8 + chasePitchOff * 4.0;
+          spec.camDistBase +
+          Math.min(4.4, absSpeed * spec.camDistSpeedMul) +
+          (truckState.turbo ? 1.15 : 0);
+        const camHeight = truckState.y + spec.camHeight + chasePitchOff * 4.0;
         const rawCamX = truckState.x + Math.sin(camYaw) * camDist;
         const rawCamZ = truckState.z + Math.cos(camYaw) * camDist;
         const camGround = heightFn(rawCamX, rawCamZ, truckState.y);
@@ -1663,7 +1756,9 @@ export function createGameEngine(opts: GameEngineInitOptions): GameEngineHandle 
         camera.lookAt(_chaseLookTarget);
 
         const targetFov =
-          state.fov + Math.min(13.5, absSpeed * 0.24) + (truckState.turbo ? 4.5 : 0);
+          state.fov +
+          Math.min(14.5, absSpeed * spec.fovSpeedGain) +
+          (truckState.turbo ? 4.5 : 0);
         if (Math.abs(camera.fov - targetFov) > 0.05) {
           camera.fov += (targetFov - camera.fov) * damp;
           camera.updateProjectionMatrix();
@@ -1821,9 +1916,13 @@ export function createGameEngine(opts: GameEngineInitOptions): GameEngineHandle 
       if (citySunLight && state.inCity && renderer.shadowMap.enabled) {
         const snapX = Math.round(player.pos.x * 0.5) * 2;
         const snapZ = Math.round(player.pos.z * 0.5) * 2;
-        citySunLight.target.position.set(snapX, 0, snapZ);
-        citySunLight.position.set(snapX + 55, 76, snapZ + 42);
-        citySunLight.target.updateMatrixWorld();
+        if (Math.abs(snapX - lastSunX) > 0.1 || Math.abs(snapZ - lastSunZ) > 0.1) {
+          lastSunX = snapX;
+          lastSunZ = snapZ;
+          citySunLight.target.position.set(snapX, 0, snapZ);
+          citySunLight.position.set(snapX + 55, 76, snapZ + 42);
+          citySunLight.target.updateMatrixWorld();
+        }
       }
     }
 
@@ -2003,6 +2102,7 @@ export function createGameEngine(opts: GameEngineInitOptions): GameEngineHandle 
   return {
     loadScene,
     enterCityHub,
+    selectVehicle,
     summonTruck,
     toggleDrive,
     honkTruck,

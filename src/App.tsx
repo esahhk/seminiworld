@@ -63,6 +63,7 @@ export default function App() {
     paused: false,
     pendingSpawn: null,
     immersive: false,
+    vehicleType: 'truck',
   });
 
   const [sceneIdx, setSceneIdx] = useState(0);
@@ -71,6 +72,8 @@ export default function App() {
     inCity: false,
     summoned: false,
     driving: false,
+    vehicleType: 'truck',
+    vehicleName: '重型厢式卡车',
     speedKmh: 0,
     gear: 'P',
     steerDeg: 0,
@@ -597,6 +600,7 @@ export default function App() {
         onPrevScene={handlePrevScene}
         onNextScene={handleNextScene}
         onEnterCity={handleEnterCity}
+        onSelectVehicle={(vt) => engineRef.current?.selectVehicle(vt)}
         onSummonTruck={() => engineRef.current?.summonTruck()}
         onToggleDrive={() => engineRef.current?.toggleDrive()}
         onHonkTruck={() => engineRef.current?.honkTruck()}

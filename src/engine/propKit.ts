@@ -232,6 +232,67 @@ export function addSkyDome(
   return dome;
 }
 
+interface PropAssetCache {
+  shadowGeo: THREE.PlaneGeometry;
+  shadowMats: Map<number, THREE.MeshBasicMaterial>;
+  benchIronGeo?: THREE.BufferGeometry;
+  benchWoodGeo?: THREE.BufferGeometry;
+  benchIronMat?: THREE.MeshStandardMaterial;
+  benchWoodMat?: THREE.MeshStandardMaterial;
+  sedan?: {
+    darkMat: THREE.MeshStandardMaterial;
+    alloyMat: THREE.MeshStandardMaterial;
+    caliperMat: THREE.MeshStandardMaterial;
+    glassMat: THREE.MeshPhysicalMaterial;
+    tailMat: THREE.MeshStandardMaterial;
+    paintGeo: THREE.BufferGeometry;
+    glassGeo: THREE.BufferGeometry;
+    trimGeo: THREE.BufferGeometry;
+    rimGeo: THREE.BufferGeometry;
+    caliperGeo: THREE.BufferGeometry;
+    hlGeo: THREE.BufferGeometry;
+    tlGeo: THREE.BufferGeometry;
+  };
+}
+
+const propCacheMap = new WeakMap<SceneContext, PropAssetCache>();
+
+function getPropCache(ctx: SceneContext): PropAssetCache {
+  let c = propCacheMap.get(ctx);
+  if (!c) {
+    const shadowGeo = ctx.track(new THREE.PlaneGeometry(1, 1));
+    shadowGeo.rotateX(-Math.PI / 2);
+    c = {
+      shadowGeo,
+      shadowMats: new Map<number, THREE.MeshBasicMaterial>(),
+    };
+    propCacheMap.set(ctx, c);
+  }
+  return c;
+}
+
+function getShadowMat(ctx: SceneContext, opacity: number): THREE.MeshBasicMaterial {
+  const cache = getPropCache(ctx);
+  const key = Math.round(opacity * 100);
+  let mat = cache.shadowMats.get(key);
+  if (!mat) {
+    mat = ctx.track(
+      new THREE.MeshBasicMaterial({
+        map: ctx.tex.radialShadow(),
+        color: 0xffffff,
+        transparent: true,
+        opacity: key / 100,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      }),
+    );
+    cache.shadowMats.set(key, mat);
+  }
+  return mat;
+}
+
 export function addContactShadow(
   ctx: SceneContext,
   x: number,
@@ -241,19 +302,10 @@ export function addContactShadow(
   d = w,
   opacity = 0.42,
 ): THREE.Mesh {
-  const mat = ctx.createMaterial({
-    map: ctx.tex.radialShadow(),
-    color: 0xffffff,
-    transparent: true,
-    opacity,
-    roughness: 1,
-    depthWrite: false,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
-  });
-  const plane = ctx.addMesh(new THREE.PlaneGeometry(w, d), mat, x, y + 0.008, z, false, false);
-  plane.rotation.x = -Math.PI / 2;
+  const cache = getPropCache(ctx);
+  const mat = getShadowMat(ctx, opacity);
+  const plane = ctx.addMesh(cache.shadowGeo, mat, x, y + 0.008, z, false, false);
+  plane.scale.set(w, 1, d);
   return plane;
 }
 
@@ -546,37 +598,43 @@ export function buildParkBench(
   solid = true,
 ): THREE.Group {
   const { T, scene, tex, track, createMaterial, colliders } = ctx;
+  const cache = getPropCache(ctx);
+  if (!cache.benchIronGeo || !cache.benchWoodGeo || !cache.benchIronMat || !cache.benchWoodMat) {
+    cache.benchWoodMat = createMaterial({
+      map: tex.wood('#9b6f44', '#6b4929'),
+      normalMap: tex.woodNormal(),
+      roughness: 0.72,
+    });
+    cache.benchIronMat = createMaterial({ color: 0x22272c, metalness: 0.72, roughness: 0.36 });
+
+    const ironParts: GeoPartSpec[] = [];
+    for (const lx of [-0.68, 0, 0.68]) {
+      ironParts.push({ geo: new T.BoxGeometry(0.065, 0.44, 0.46), x: lx, y: 0.22 });
+      ironParts.push({ geo: new T.BoxGeometry(0.065, 0.48, 0.065), x: lx, y: 0.65, z: -0.2, rx: -0.18 });
+      if (lx !== 0) {
+        ironParts.push({ geo: new T.BoxGeometry(0.065, 0.042, 0.46), x: lx, y: 0.58, z: 0.02 });
+        ironParts.push({ geo: new T.CylinderGeometry(0.032, 0.032, 0.065, 10), x: lx, y: 0.58, z: 0.25, rz: Math.PI / 2 });
+      }
+    }
+    ironParts.push({ geo: new T.BoxGeometry(1.4, 0.035, 0.035), y: 0.16, z: 0.08 });
+    const woodParts: GeoPartSpec[] = [];
+    for (const sz of [-0.15, -0.04, 0.07, 0.18]) {
+      woodParts.push({ geo: new T.BoxGeometry(1.66, 0.038, 0.092), y: 0.442, z: sz });
+    }
+    for (const by of [0.58, 0.7, 0.82]) {
+      woodParts.push({ geo: new T.BoxGeometry(1.66, 0.09, 0.038), y: by, z: -0.215, rx: -0.18 });
+    }
+    cache.benchIronGeo = track(mergePartsToGeometry(ironParts));
+    cache.benchWoodGeo = track(mergePartsToGeometry(woodParts));
+  }
+
   const g = new T.Group();
   g.position.set(x, y, z);
   g.rotation.y = ry;
-  const woodMat = createMaterial({
-    map: tex.wood('#9b6f44', '#6b4929'),
-    normalMap: tex.woodNormal(),
-    roughness: 0.72,
-  });
-  const ironMat = createMaterial({ color: 0x22272c, metalness: 0.72, roughness: 0.36 });
-
-  const ironParts: GeoPartSpec[] = [];
-  for (const lx of [-0.68, 0, 0.68]) {
-    ironParts.push({ geo: new T.BoxGeometry(0.065, 0.44, 0.46), x: lx, y: 0.22 });
-    ironParts.push({ geo: new T.BoxGeometry(0.065, 0.48, 0.065), x: lx, y: 0.65, z: -0.2, rx: -0.18 });
-    if (lx !== 0) {
-      ironParts.push({ geo: new T.BoxGeometry(0.065, 0.042, 0.46), x: lx, y: 0.58, z: 0.02 });
-      ironParts.push({ geo: new T.CylinderGeometry(0.032, 0.032, 0.065, 10), x: lx, y: 0.58, z: 0.25, rz: Math.PI / 2 });
-    }
-  }
-  ironParts.push({ geo: new T.BoxGeometry(1.4, 0.035, 0.035), y: 0.16, z: 0.08 });
-  const woodParts: GeoPartSpec[] = [];
-  for (const sz of [-0.15, -0.04, 0.07, 0.18]) {
-    woodParts.push({ geo: new T.BoxGeometry(1.66, 0.038, 0.092), y: 0.442, z: sz });
-  }
-  for (const by of [0.58, 0.70, 0.82]) {
-    woodParts.push({ geo: new T.BoxGeometry(1.66, 0.09, 0.038), y: by, z: -0.215, rx: -0.18 });
-  }
-  const iMesh = new T.Mesh(track(mergePartsToGeometry(ironParts)), ironMat);
+  const iMesh = new T.Mesh(cache.benchIronGeo, cache.benchIronMat);
   iMesh.castShadow = true;
   iMesh.receiveShadow = true;
-  const wMesh = new T.Mesh(track(mergePartsToGeometry(woodParts)), woodMat);
+  const wMesh = new T.Mesh(cache.benchWoodGeo, cache.benchWoodMat);
   wMesh.castShadow = true;
   wMesh.receiveShadow = true;
   g.add(iMesh, wMesh);
@@ -704,17 +762,19 @@ export function buildCamphorGrove(
   });
   const leafMat = createMaterial({ color: 0xffffff, roughness: 0.84 });
 
-  const treeTrunkParts: GeoPartSpec[] = [
-    { geo: new T.CylinderGeometry(0.19, 0.36, 2.8, 10), y: 1.4 },
+  const trunkParts: GeoPartSpec[] = [
+    { geo: new T.CylinderGeometry(0.18, 0.36, 2.8, 10), y: 1.4 },
     { geo: new T.CylinderGeometry(0.28, 0.48, 0.45, 10), y: 0.22 },
     { geo: new T.CylinderGeometry(0.08, 0.15, 1.4, 8), x: -0.4, y: 2.9, z: 0.25, rx: 0.4, rz: 0.5 },
     { geo: new T.CylinderGeometry(0.08, 0.15, 1.4, 8), x: 0.45, y: 3.0, z: -0.2, rx: -0.35, rz: -0.5 },
     { geo: new T.CylinderGeometry(0.08, 0.15, 1.4, 8), x: 0.1, y: 3.1, z: 0.42, rx: 0.5, rz: -0.15 },
     { geo: new T.CylinderGeometry(0.07, 0.13, 1.25, 8), x: -0.15, y: 3.05, z: -0.42, rx: -0.46, rz: 0.22 },
+    { geo: new T.CylinderGeometry(0.04, 0.08, 0.95, 6), x: -0.78, y: 3.48, z: 0.42, rx: 0.35, rz: 0.65 },
+    { geo: new T.CylinderGeometry(0.04, 0.08, 0.95, 6), x: 0.82, y: 3.55, z: -0.36, rx: -0.3, rz: -0.68 },
   ];
   for (let r = 0; r < 4; r++) {
     const a = (r * Math.PI) / 2 + 0.3;
-    treeTrunkParts.push({
+    trunkParts.push({
       geo: new T.BoxGeometry(0.14, 0.35, 0.42),
       x: Math.sin(a) * 0.34,
       y: 0.16,
@@ -723,11 +783,17 @@ export function buildCamphorGrove(
       rx: -0.32,
     });
   }
-  const trunkGeo = track(mergePartsToGeometry(treeTrunkParts));
+  const trunkGeo = track(mergePartsToGeometry(trunkParts));
   const crownGeo = track(new T.IcosahedronGeometry(1.42, 2));
 
   const trunkInst = new T.InstancedMesh(trunkGeo, barkMat, specs.length);
   const crownInst = new T.InstancedMesh(crownGeo, leafMat, specs.length * 6);
+  const shadowCache = getPropCache(ctx);
+  const shadowInst = new T.InstancedMesh(
+    shadowCache.shadowGeo,
+    getShadowMat(ctx, 0.34),
+    specs.length,
+  );
   trunkInst.castShadow = cast;
   trunkInst.receiveShadow = true;
   crownInst.castShadow = cast;
@@ -770,7 +836,12 @@ export function buildCamphorGrove(
     rootObj.scale.setScalar(sc);
     rootObj.updateMatrix();
     trunkInst.setMatrixAt(i, rootObj.matrix);
-    addContactShadow(ctx, sp.x, sp.y, sp.z, 4.2 * sc, 4.2 * sc, 0.34);
+
+    partObj.position.set(sp.x, sp.y + 0.01, sp.z);
+    partObj.rotation.set(0, 0, 0);
+    partObj.scale.set(4.2 * sc, 1, 4.2 * sc);
+    partObj.updateMatrix();
+    shadowInst.setMatrixAt(i, partObj.matrix);
 
     for (let l = 0; l < crownDefs.length; l++) {
       const [fx, fy, fz, fs, hex] = crownDefs[l];
@@ -812,12 +883,14 @@ export function buildCamphorGrove(
 
   trunkInst.instanceMatrix.needsUpdate = true;
   crownInst.instanceMatrix.needsUpdate = true;
+  shadowInst.instanceMatrix.needsUpdate = true;
   if (crownInst.instanceColor) {
     crownInst.instanceColor.needsUpdate = true;
   }
   trunkInst.computeBoundingSphere();
   crownInst.computeBoundingSphere();
-  scene.add(trunkInst, crownInst);
+  shadowInst.computeBoundingSphere();
+  scene.add(trunkInst, crownInst, shadowInst);
 
   const swayCrowns = (t: number, windBoost = 0) => {
     const amp = 0.018 + windBoost * 0.045;
@@ -1098,6 +1171,130 @@ export function buildSedanCar(
   solid = true,
 ): { group: THREE.Group; headLightMat: THREE.MeshStandardMaterial } {
   const { T, scene, track, createMaterial, colliders } = ctx;
+  const cache = getPropCache(ctx);
+  if (!cache.sedan) {
+    const darkMat = createMaterial({ color: 0x181b1f, roughness: 0.82, metalness: 0.18 });
+    const alloyMat = createMaterial({ color: 0xc8d0d8, metalness: 0.86, roughness: 0.2 });
+    const caliperMat = createMaterial({ color: 0xc82b24, metalness: 0.38, roughness: 0.35 });
+    const glassMat = track(
+      new T.MeshPhysicalMaterial({
+        color: 0x162632,
+        transparent: true,
+        opacity: 0.58,
+        metalness: 0.18,
+        roughness: 0.06,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.04,
+        ior: 1.52,
+      }),
+    );
+    const tailMat = createMaterial({ color: 0xb8241e, emissive: 0x7a120d, emissiveIntensity: 0.42 });
+
+    const shape = new THREE.Shape();
+    shape.moveTo(-2.18, 0.26);
+    shape.lineTo(2.12, 0.26);
+    shape.lineTo(2.16, 0.62);
+    shape.lineTo(1.98, 0.85);
+    shape.lineTo(1.06, 0.93);
+    shape.lineTo(0.46, 1.4);
+    shape.lineTo(-0.88, 1.4);
+    shape.lineTo(-1.58, 0.93);
+    shape.lineTo(-2.14, 0.83);
+    shape.closePath();
+
+    const bodyGeo = new THREE.ExtrudeGeometry(shape, {
+      depth: 1.72,
+      bevelEnabled: true,
+      bevelThickness: 0.065,
+      bevelSize: 0.05,
+      bevelSegments: 2,
+    });
+    const paintParts: GeoPartSpec[] = [
+      { geo: bodyGeo, x: -0.86, ry: Math.PI / 2 },
+      { geo: new T.BoxGeometry(0.16, 0.09, 0.1), x: -0.94, y: 0.96, z: 0.52 },
+      { geo: new T.BoxGeometry(0.16, 0.09, 0.1), x: 0.94, y: 0.96, z: 0.52 },
+      { geo: new T.BoxGeometry(1.52, 0.05, 0.22), x: 0, y: 0.95, z: -1.96 },
+      { geo: new T.ConeGeometry(0.04, 0.16, 6), x: 0, y: 1.48, z: -0.58, rx: -0.35 },
+      { geo: new T.BoxGeometry(0.05, 0.04, 1.2), x: -0.62, y: 1.46, z: -0.22 },
+      { geo: new T.BoxGeometry(0.05, 0.04, 1.2), x: 0.62, y: 1.46, z: -0.22 },
+    ];
+
+    const trimParts: GeoPartSpec[] = [
+      { geo: new T.BoxGeometry(1.16, 0.24, 0.06), y: 0.58, z: 2.17 },
+      { geo: new T.BoxGeometry(1.82, 0.16, 0.15), y: 0.33, z: 2.14 },
+      { geo: new T.BoxGeometry(1.82, 0.16, 0.15), y: 0.33, z: -2.14 },
+      { geo: new T.BoxGeometry(1.66, 0.08, 4.02), y: 0.24, z: 0 },
+      { geo: new T.BoxGeometry(0.5, 0.11, 0.03), y: 0.42, z: 2.19 },
+      { geo: new T.BoxGeometry(0.5, 0.11, 0.03), y: 0.52, z: -2.17 },
+      { geo: new T.BoxGeometry(1.68, 0.4, 0.09), y: 1.13, z: -0.16 },
+    ];
+    const rimParts: GeoPartSpec[] = [
+      { geo: new T.BoxGeometry(1.12, 0.03, 0.07), y: 0.58, z: 2.18 },
+      { geo: new T.BoxGeometry(1.12, 0.03, 0.07), y: 0.52, z: 2.18 },
+      { geo: new T.CylinderGeometry(0.035, 0.035, 0.14, 10), x: -0.52, y: 0.26, z: -2.18, rx: Math.PI / 2 },
+      { geo: new T.CylinderGeometry(0.035, 0.035, 0.14, 10), x: 0.52, y: 0.26, z: -2.18, rx: Math.PI / 2 },
+      { geo: new T.BoxGeometry(0.02, 0.03, 0.14), x: -0.92, y: 0.8, z: 0.22 },
+      { geo: new T.BoxGeometry(0.02, 0.03, 0.14), x: 0.92, y: 0.8, z: 0.22 },
+    ];
+    const caliperParts: GeoPartSpec[] = [];
+    for (const [wx, wz] of [[-0.84, 1.34], [0.84, 1.34], [-0.84, -1.34], [0.84, -1.34]]) {
+      trimParts.push({ geo: new T.CylinderGeometry(0.32, 0.32, 0.22, 20), x: wx, y: 0.32, z: wz, rz: Math.PI / 2 });
+      trimParts.push({
+        geo: new T.TorusGeometry(0.38, 0.045, 8, 12, Math.PI),
+        x: wx > 0 ? wx + 0.06 : wx - 0.06,
+        y: 0.36,
+        z: wz,
+        ry: Math.PI / 2,
+      });
+      rimParts.push({ geo: new T.TorusGeometry(0.2, 0.025, 6, 16), x: wx > 0 ? wx + 0.095 : wx - 0.095, y: 0.32, z: wz, ry: Math.PI / 2 });
+      rimParts.push({ geo: new T.CylinderGeometry(0.07, 0.07, 0.23, 12), x: wx, y: 0.32, z: wz, rz: Math.PI / 2 });
+      for (let sp = 0; sp < 5; sp++) {
+        const ang = (sp * Math.PI * 2) / 5;
+        rimParts.push({
+          geo: new T.BoxGeometry(0.22, 0.032, 0.032),
+          x: wx,
+          y: 0.32 + Math.sin(ang) * 0.1,
+          z: wz + Math.cos(ang) * 0.1,
+          rx: ang,
+        });
+      }
+      caliperParts.push({ geo: new T.BoxGeometry(0.16, 0.11, 0.07), x: wx > 0 ? wx + 0.03 : wx - 0.03, y: 0.34, z: wz - 0.11 });
+    }
+
+    cache.sedan = {
+      darkMat,
+      alloyMat,
+      caliperMat,
+      glassMat,
+      tailMat,
+      paintGeo: track(mergePartsToGeometry(paintParts)),
+      glassGeo: track(
+        mergePartsToGeometry([
+          { geo: new T.BoxGeometry(1.48, 0.56, 0.04), y: 1.12, z: 0.74, rx: 0.78 },
+          { geo: new T.BoxGeometry(1.46, 0.54, 0.04), y: 1.13, z: -1.18, rx: -0.82 },
+          { geo: new T.BoxGeometry(1.66, 0.38, 1.35), y: 1.12, z: -0.22 },
+        ]),
+      ),
+      trimGeo: track(mergePartsToGeometry(trimParts)),
+      rimGeo: track(mergePartsToGeometry(rimParts)),
+      caliperGeo: track(mergePartsToGeometry(caliperParts)),
+      hlGeo: track(
+        mergePartsToGeometry([
+          { geo: new T.BoxGeometry(0.3, 0.12, 0.05), x: -0.68, y: 0.68, z: 2.16 },
+          { geo: new T.BoxGeometry(0.3, 0.12, 0.05), x: 0.68, y: 0.68, z: 2.16 },
+        ]),
+      ),
+      tlGeo: track(
+        mergePartsToGeometry([
+          { geo: new T.BoxGeometry(0.34, 0.11, 0.05), x: -0.66, y: 0.72, z: -2.15 },
+          { geo: new T.BoxGeometry(0.34, 0.11, 0.05), x: 0.66, y: 0.72, z: -2.15 },
+          { geo: new T.BoxGeometry(0.96, 0.04, 0.04), x: 0, y: 0.74, z: -2.15 },
+        ]),
+      ),
+    };
+  }
+
+  const sd = cache.sedan;
   const g = new T.Group();
   g.position.set(x, y, z);
   g.rotation.y = ry;
@@ -1105,124 +1302,26 @@ export function buildSedanCar(
   const paintMat = track(
     new T.MeshPhysicalMaterial({
       color: colorHex,
-      metalness: 0.52,
+      metalness: 0.54,
       roughness: 0.18,
-      clearcoat: 0.92,
-      clearcoatRoughness: 0.08,
-    }),
-  );
-  const darkMat = createMaterial({ color: 0x181b1f, roughness: 0.82, metalness: 0.18 });
-  const alloyMat = createMaterial({ color: 0xc8d0d8, metalness: 0.86, roughness: 0.2 });
-  const glassMat = track(
-    new T.MeshPhysicalMaterial({
-      color: 0x162632,
-      transparent: true,
-      opacity: 0.58,
-      metalness: 0.18,
-      roughness: 0.06,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.04,
-      ior: 1.52,
+      clearcoat: 0.94,
+      clearcoatRoughness: 0.07,
     }),
   );
   const headLightMat = createMaterial({ color: 0xfff4d4, emissive: 0xffe4a0, emissiveIntensity: 0.08 });
-  const tailMat = createMaterial({ color: 0xb8241e, emissive: 0x7a120d, emissiveIntensity: 0.42 });
 
-  const shape = new THREE.Shape();
-  shape.moveTo(-2.18, 0.26);
-  shape.lineTo(2.12, 0.26);
-  shape.lineTo(2.16, 0.62);
-  shape.lineTo(1.98, 0.85);
-  shape.lineTo(1.06, 0.93);
-  shape.lineTo(0.46, 1.4);
-  shape.lineTo(-0.88, 1.4);
-  shape.lineTo(-1.58, 0.93);
-  shape.lineTo(-2.14, 0.83);
-  shape.closePath();
-
-  const bodyGeo = new THREE.ExtrudeGeometry(shape, {
-    depth: 1.72,
-    bevelEnabled: true,
-    bevelThickness: 0.065,
-    bevelSize: 0.05,
-    bevelSegments: 2,
-  });
-  const paintParts: GeoPartSpec[] = [
-    { geo: bodyGeo, x: -0.86, ry: Math.PI / 2 },
-    { geo: new T.BoxGeometry(0.16, 0.09, 0.1), x: -0.94, y: 0.96, z: 0.52 },
-    { geo: new T.BoxGeometry(0.16, 0.09, 0.1), x: 0.94, y: 0.96, z: 0.52 },
-    { geo: new T.BoxGeometry(1.52, 0.05, 0.22), x: 0, y: 0.95, z: -1.96 },
-    { geo: new T.ConeGeometry(0.04, 0.16, 6), x: 0, y: 1.48, z: -0.58, rx: -0.35 },
-  ];
-  const body = new T.Mesh(track(mergePartsToGeometry(paintParts)), paintMat);
+  const body = new T.Mesh(sd.paintGeo, paintMat);
   body.castShadow = true;
   body.receiveShadow = true;
-  g.add(body);
-
-  const glassMesh = new T.Mesh(
-    track(
-      mergePartsToGeometry([
-        { geo: new T.BoxGeometry(1.48, 0.56, 0.04), y: 1.12, z: 0.74, rx: 0.78 },
-        { geo: new T.BoxGeometry(1.46, 0.54, 0.04), y: 1.13, z: -1.18, rx: -0.82 },
-        { geo: new T.BoxGeometry(1.66, 0.38, 1.35), y: 1.12, z: -0.22 },
-      ]),
-    ),
-    glassMat,
-  );
-
-  const trimParts: GeoPartSpec[] = [
-    { geo: new T.BoxGeometry(1.16, 0.24, 0.06), y: 0.58, z: 2.17 },
-    { geo: new T.BoxGeometry(1.82, 0.16, 0.15), y: 0.33, z: 2.14 },
-    { geo: new T.BoxGeometry(1.82, 0.16, 0.15), y: 0.33, z: -2.14 },
-    { geo: new T.BoxGeometry(1.66, 0.08, 4.02), y: 0.24, z: 0 },
-    { geo: new T.BoxGeometry(0.5, 0.11, 0.03), y: 0.42, z: 2.19 },
-    { geo: new T.BoxGeometry(0.5, 0.11, 0.03), y: 0.52, z: -2.17 },
-  ];
-  for (const [wx, wz] of [[-0.84, 1.34], [0.84, 1.34], [-0.84, -1.34], [0.84, -1.34]]) {
-    trimParts.push({ geo: new T.CylinderGeometry(0.32, 0.32, 0.22, 22), x: wx, y: 0.32, z: wz, rz: Math.PI / 2 });
-    trimParts.push({
-      geo: new T.TorusGeometry(0.38, 0.045, 8, 14, Math.PI),
-      x: wx > 0 ? wx + 0.06 : wx - 0.06,
-      y: 0.36,
-      z: wz,
-      ry: Math.PI / 2,
-    });
-  }
-  const trimMesh = new T.Mesh(track(mergePartsToGeometry(trimParts)), darkMat);
+  const glassMesh = new T.Mesh(sd.glassGeo, sd.glassMat);
+  const trimMesh = new T.Mesh(sd.trimGeo, sd.darkMat);
   trimMesh.castShadow = true;
+  const rimMesh = new T.Mesh(sd.rimGeo, sd.alloyMat);
+  const caliperMesh = new T.Mesh(sd.caliperGeo, sd.caliperMat);
+  const hlMesh = new T.Mesh(sd.hlGeo, headLightMat);
+  const tlMesh = new T.Mesh(sd.tlGeo, sd.tailMat);
 
-  const rimParts: GeoPartSpec[] = [
-    { geo: new T.BoxGeometry(1.12, 0.03, 0.07), y: 0.58, z: 2.18 },
-    { geo: new T.CylinderGeometry(0.035, 0.035, 0.14, 10), x: -0.52, y: 0.26, z: -2.18, rx: Math.PI / 2 },
-    { geo: new T.CylinderGeometry(0.035, 0.035, 0.14, 10), x: 0.52, y: 0.26, z: -2.18, rx: Math.PI / 2 },
-    { geo: new T.BoxGeometry(0.02, 0.03, 0.14), x: -0.92, y: 0.8, z: 0.22 },
-    { geo: new T.BoxGeometry(0.02, 0.03, 0.14), x: 0.92, y: 0.8, z: 0.22 },
-  ];
-  for (const [wx, wz] of [[-0.84, 1.34], [0.84, 1.34], [-0.84, -1.34], [0.84, -1.34]]) {
-    rimParts.push({ geo: new T.CylinderGeometry(0.2, 0.2, 0.235, 16), x: wx, y: 0.32, z: wz, rz: Math.PI / 2 });
-  }
-  const rimMesh = new T.Mesh(track(mergePartsToGeometry(rimParts)), alloyMat);
-
-  const hlMesh = new T.Mesh(
-    track(
-      mergePartsToGeometry([
-        { geo: new T.BoxGeometry(0.3, 0.12, 0.05), x: -0.68, y: 0.68, z: 2.16 },
-        { geo: new T.BoxGeometry(0.3, 0.12, 0.05), x: 0.68, y: 0.68, z: 2.16 },
-      ]),
-    ),
-    headLightMat,
-  );
-  const tlMesh = new T.Mesh(
-    track(
-      mergePartsToGeometry([
-        { geo: new T.BoxGeometry(0.34, 0.11, 0.05), x: -0.66, y: 0.72, z: -2.15 },
-        { geo: new T.BoxGeometry(0.34, 0.11, 0.05), x: 0.66, y: 0.72, z: -2.15 },
-      ]),
-    ),
-    tailMat,
-  );
-
-  g.add(glassMesh, trimMesh, rimMesh, hlMesh, tlMesh);
+  g.add(body, glassMesh, trimMesh, rimMesh, caliperMesh, hlMesh, tlMesh);
   scene.add(g);
   addContactShadow(ctx, x, y, z, Math.abs(Math.sin(ry)) > 0.7 ? 4.8 : 2.35, Math.abs(Math.sin(ry)) > 0.7 ? 2.35 : 4.8, 0.48);
 

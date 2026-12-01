@@ -1,3 +1,4 @@
+import type { VehicleType } from '../types/game';
 import {
   querySpatialColliderGrid,
   type SimpleCollider,
@@ -26,6 +27,7 @@ export interface KnockableStreetlamp {
 }
 
 export interface LampImpactTruck {
+  vehicleType?: VehicleType;
   x: number;
   y: number;
   z: number;
@@ -152,6 +154,11 @@ export function stepStreetlampsPhysics(
   const bz = truck ? Math.cos(truck.yaw) : 1;
   const truckSpeed = truck ? Math.hypot(truck.vx, truck.vz) : 0;
 
+  const hitHalfW =
+    truck?.vehicleType === 'coupe' ? 1.18 : truck?.vehicleType === 'offroad' ? 1.28 : 1.38;
+  const hitHalfL =
+    truck?.vehicleType === 'coupe' ? 2.52 : truck?.vehicleType === 'offroad' ? 2.65 : 3.35;
+
   for (let i = 0; i < lamps.length; i++) {
     const lamp = lamps[i];
     if (lamp.status === 'despawned') {
@@ -165,7 +172,7 @@ export function stepStreetlampsPhysics(
         if (Math.abs(dx) < 4.5 && Math.abs(dz) < 4.5 && Math.abs(lamp.y - truck.y) < 2.8) {
           const lx = dx * rx + dz * rz;
           const lz = dx * bx + dz * bz;
-          if (Math.abs(lx) < 1.38 && lz > -3.38 && lz < 3.28) {
+          if (Math.abs(lx) < hitHalfW && lz > -hitHalfL && lz < hitHalfL) {
             lamp.status = 'falling';
             lamp.collider.active = false;
             const vLen = Math.max(0.01, truckSpeed);

@@ -127,6 +127,26 @@ test('resolvePlayerTruckCollision pushes player out of rotated parked truck OBB'
   });
   assert.equal(clearX, 4.0);
   assert.equal(clearZ, 0.2);
+
+  const [coupeFrontX, coupeFrontZ] = resolvePlayerTruckCollision(0.0, 2.75, 1.65, 1.65, {
+    x: 0,
+    y: 0,
+    z: 0,
+    yaw: 0,
+    vehicleType: 'coupe',
+  });
+  assert.equal(coupeFrontX, 0.0);
+  assert.equal(coupeFrontZ, 2.75);
+
+  const [truckFrontX, truckFrontZ] = resolvePlayerTruckCollision(0.0, 2.75, 1.65, 1.65, {
+    x: 0,
+    y: 0,
+    z: 0,
+    yaw: 0,
+    vehicleType: 'truck',
+  });
+  assert.equal(truckFrontX, 0.0);
+  assert.ok(truckFrontZ >= 3.44);
 });
 
 test('easeInOutQuad maps endpoints accurately', () => {

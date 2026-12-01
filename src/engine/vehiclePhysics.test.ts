@@ -228,3 +228,40 @@ test('findTruckSummonPose avoids overlapping buildings and picks clear road spot
     pose.x > -4.5 && pose.x < 4.5 && pose.z > -10.5 && pose.z < -0.5;
   assert.equal(insideBuilding, false);
 });
+
+test('three vehicle types exhibit distinct acceleration, top speed, turning agility, and suspension roll', () => {
+  const bounds = { minX: -480, maxX: 480, minZ: -480, maxZ: 480 };
+  let truck = createTruckState(0, 200, 0, 'D', 'truck');
+  let coupe = createTruckState(0, 200, 0, 'D', 'coupe');
+  let offroad = createTruckState(0, 200, 0, 'D', 'offroad');
+
+  for (let i = 0; i < 180; i++) {
+    truck = stepTruckPhysics(truck, { gas: 1, brake: 0, steer: 0, handbrake: false }, bounds, [], 1 / 60);
+    coupe = stepTruckPhysics(coupe, { gas: 1, brake: 0, steer: 0, handbrake: false }, bounds, [], 1 / 60);
+    offroad = stepTruckPhysics(offroad, { gas: 1, brake: 0, steer: 0, handbrake: false }, bounds, [], 1 / 60);
+  }
+  assert.ok(coupe.speed > offroad.speed, `Coupe (${coupe.speed}) should outpace offroad (${offroad.speed})`);
+  assert.ok(offroad.speed > truck.speed, `Offroad (${offroad.speed}) should outpace truck (${truck.speed})`);
+
+  let turnOffroad = createTruckState(0, 0, 0, 'D', 'offroad');
+  let turnTruck = createTruckState(0, 0, 0, 'D', 'truck');
+  let turnCoupe = createTruckState(0, 0, 0, 'D', 'coupe');
+  turnOffroad.speed = 18;
+  turnOffroad.vz = -18;
+  turnTruck.speed = 18;
+  turnTruck.vz = -18;
+  turnCoupe.speed = 18;
+  turnCoupe.vz = -18;
+
+  for (let i = 0; i < 24; i++) {
+    turnOffroad = stepTruckPhysics(turnOffroad, { gas: 1, brake: 0, steer: 1, handbrake: false }, bounds, [], 1 / 60);
+    turnTruck = stepTruckPhysics(turnTruck, { gas: 1, brake: 0, steer: 1, handbrake: false }, bounds, [], 1 / 60);
+    turnCoupe = stepTruckPhysics(turnCoupe, { gas: 1, brake: 0, steer: 1, handbrake: false }, bounds, [], 1 / 60);
+  }
+  assert.ok(turnOffroad.yaw > turnTruck.yaw, 'Offroad turns sharper than heavy truck');
+  assert.ok(
+    Math.abs(turnOffroad.roll) > Math.abs(turnCoupe.roll),
+    'Long-travel offroad suspension rolls more than stiff track coupe',
+  );
+});
+

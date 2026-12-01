@@ -1,4 +1,4 @@
-import type { Bounds, Collider, SurfaceType } from '../types/game';
+import type { Bounds, Collider, SurfaceType, VehicleType } from '../types/game';
 
 export interface SimpleVec3 {
   x: number;
@@ -181,10 +181,13 @@ export function resolvePlayerTruckCollision(
   pz: number,
   playerPosY: number,
   playerHeight: number,
-  truck: { x: number; y: number; z: number; yaw: number },
+  truck: { x: number; y: number; z: number; yaw: number; vehicleType?: VehicleType },
 ): [number, number] {
+  const halfW = truck.vehicleType === 'coupe' ? 0.98 : truck.vehicleType === 'offroad' ? 1.06 : 1.16;
+  const halfL = truck.vehicleType === 'coupe' ? 2.28 : truck.vehicleType === 'offroad' ? 2.4 : 3.09;
+  const bodyH = truck.vehicleType === 'coupe' ? 1.42 : truck.vehicleType === 'offroad' ? 2.15 : 3.05;
   const py = playerPosY - playerHeight;
-  if (py + 0.45 > truck.y + 3.05 || py + playerHeight < truck.y) {
+  if (py + 0.45 > truck.y + bodyH || py + playerHeight < truck.y) {
     return [px, pz];
   }
   const r = 0.36;
@@ -198,10 +201,10 @@ export function resolvePlayerTruckCollision(
   const lx = dx * rx + dz * rz;
   const lz = dx * bx + dz * bz;
 
-  const minX = -1.16 - r;
-  const maxX = 1.16 + r;
-  const minZ = -3.12 - r;
-  const maxZ = 3.06 + r;
+  const minX = -halfW - r;
+  const maxX = halfW + r;
+  const minZ = -halfL - r;
+  const maxZ = halfL + r;
 
   if (lx > minX && lx < maxX && lz > minZ && lz < maxZ) {
     const ox1 = lx - minX;
